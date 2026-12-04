@@ -1459,30 +1459,52 @@ async function callMuseChat(prompt, imageUrl = null) {
 }
 
 async function callMuseImage(prompt, images = [], onTick = null, size = '1024x1024') {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const start = await callMuseApi({ action: 'image_start', prompt, images, size });
-    const taskId = start.taskId;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let start = null;
+    try {
+      start = await callMuseApi({ action: 'image_start', prompt, images, size });
+    } catch (startErr) {
+      const msg = String(startErr?.message || '');
+      if (attempt < 2 && /busy|rate|limit|429|500|502|503|504|capacity|fetch|tải/i.test(msg)) {
+        if (onTick) onTick(`Server đang bận, tự thử lại lần ${attempt + 2}...`);
+        await new Promise(r => setTimeout(r, 4500));
+        continue;
+      }
+      throw startErr;
+    }
+
+    const taskId = start?.taskId;
     if (!taskId) throw new Error('Không khởi tạo được tiến trình tạo ảnh');
 
     const t0 = Date.now();
     let shouldRetryBusy = false;
+    let pollErrStreak = 0;
 
     for (let i = 0; i < 60; i++) {
       await new Promise(r => setTimeout(r, 3000));
       const elapsed = Math.round((Date.now() - t0) / 1000);
-      if (onTick) onTick(attempt > 0 ? `${elapsed}s · thử lại` : `${elapsed}s`);
+      if (onTick) onTick(attempt > 0 ? `${elapsed}s · lần ${attempt + 1}` : `${elapsed}s`);
 
-      const poll = await callMuseApi({ action: 'image_poll', taskId });
+      let poll = null;
+      try {
+        poll = await callMuseApi({ action: 'image_poll', taskId });
+        pollErrStreak = 0;
+      } catch (pollErr) {
+        pollErrStreak++;
+        if (pollErrStreak <= 4) continue;
+        throw pollErr;
+      }
+
       if (poll.status === 'failed') {
         const errTxt = String(poll.error || '');
-        if (/busy|rate|limit|429|capacity/i.test(errTxt) && attempt === 0) {
+        if (/busy|rate|limit|429|capacity/i.test(errTxt) && attempt < 2) {
           shouldRetryBusy = true;
-          if (onTick) onTick('Server đang bận, tự thử lại...');
+          if (onTick) onTick(`Server đang bận, tự thử lại lần ${attempt + 2}...`);
           await new Promise(r => setTimeout(r, 5000));
           break;
         }
         if (/busy/i.test(errTxt)) {
-          throw new Error('Server AI đang quá tải phiên tạo ảnh, vui lòng thử lại sau vài giây');
+          throw new Error('Server tạo ảnh đang quá tải nhiều người dùng cùng lúc, vui lòng bấm thử lại sau ít giây');
         }
         throw new Error(errTxt || 'Tạo ảnh thất bại');
       }
@@ -1495,7 +1517,7 @@ async function callMuseImage(prompt, images = [], onTick = null, size = '1024x10
       throw new Error('Quá thời gian chờ tạo ảnh (180s), hãy thử lại');
     }
   }
-  throw new Error('Server AI đang bận, hãy thử lại sau vài giây');
+  throw new Error('Server AI đang quá tải, hãy thử lại sau vài giây');
 }
 
 // 11A. AI tự điền tên, loại, màu, dịp mặc khi thêm đồ mới
@@ -2070,6 +2092,27 @@ function drawModelPoseGuide(ctx, cx, footY, bodyH, viewType) {
     ctx.quadraticCurveTo(42, -770, 26, -860);
     ctx.closePath();
     ctx.fill();
+  } else if (viewType === 'three_quarter') {
+    // Dáng đứng góc chéo 3/4 (toàn thân xoay nhẹ 40° thấy cả ngực + hông)
+    ctx.beginPath();
+    ctx.ellipse(6, -942, 33, 43, -0.05, 0, Math.PI * 2);
+    ctx.arc(32, -938, 17, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(-8, -895);
+    ctx.quadraticCurveTo(-56, -868, -62, -820);
+    ctx.bezierCurveTo(-68, -715, -42, -650, -38, -625);
+    ctx.bezierCurveTo(-54, -420, -56, -210, -48, 0);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(8, -385);
+    ctx.lineTo(20, 0);
+    ctx.lineTo(58, 0);
+    ctx.bezierCurveTo(64, -210, 62, -420, 48, -625);
+    ctx.bezierCurveTo(54, -650, 74, -715, 68, -820);
+    ctx.quadraticCurveTo(60, -868, 18, -895);
+    ctx.closePath();
+    ctx.fill();
   } else {
     // Dáng đứng Chính diện / Sau lưng (vai mảnh, eo thon, chân dài 1:2.3)
     ctx.beginPath();
@@ -2126,48 +2169,37 @@ function getModelStudioBlueprintDataUrl(stylingPlan) {
     return c.toDataURL('image/jpeg', 0.9);
   }
 
-  // Chế độ Chuẩn Lookbook 4 góc (65% Trái Chính diện + 35% Phải chia 3 ô Nghiêng / Sau / Cận cảnh) — tỉ lệ dọc 2:3 (1024x1536)
+  // Lưới 2×2 Cân Xứng Toàn Thân 4 Góc (Trên-Trái · Trên-Phải · Dưới-Trái · Dưới-Phải — 100% FULL NGƯỜI ở cả 4 ô, tỉ lệ 2:3 1024x1536)
   c.width = 1024;
   c.height = 1536;
   const ctx = c.getContext('2d');
 
-  const splitX = 662;
-  const gap = 6;
-  const rightX = splitX + gap;
-  const rightW = 1024 - rightX;
-  const h1 = 508;
-  const h2 = 508;
-  const y2 = h1 + gap;
-  const y3 = y2 + h2 + gap;
-  const h3 = 1536 - y3;
+  const gap = 8;
+  const cellW = (1024 - gap) / 2; // 508px mỗi cột
+  const cellH = (1536 - gap) / 2; // 764px mỗi hàng
+  const rightX = cellW + gap;     // 516px
+  const botY = cellH + gap;       // 772px
 
-  // Ô 1 (Trái): Toàn thân Chính diện (Front View)
-  drawStudioRoomBay(ctx, 0, 0, splitX, 1536);
-  drawModelPoseGuide(ctx, splitX / 2, 1398, 1245, 'front');
+  // Ô 1 (Trên-Trái): Toàn thân Chính diện (Front Full Body)
+  drawStudioRoomBay(ctx, 0, 0, cellW, cellH);
+  drawModelPoseGuide(ctx, cellW / 2, cellH * 0.915, cellH * 0.815, 'front');
 
-  // Ô 2 (Trên-Phải): Toàn thân Góc nghiêng 90° (Side Profile)
-  drawStudioRoomBay(ctx, rightX, 0, rightW, h1);
-  drawModelPoseGuide(ctx, rightX + rightW / 2, h1 * 0.915, h1 * 0.835, 'side');
+  // Ô 2 (Trên-Phải): Toàn thân Góc nghiêng 90° (Side Profile Full Body)
+  drawStudioRoomBay(ctx, rightX, 0, cellW, cellH);
+  drawModelPoseGuide(ctx, rightX + cellW / 2, cellH * 0.915, cellH * 0.815, 'side');
 
-  // Ô 3 (Giữa-Phải): Toàn thân Góc sau lưng (Back View)
-  drawStudioRoomBay(ctx, rightX, y2, rightW, h2);
-  drawModelPoseGuide(ctx, rightX + rightW / 2, y2 + h2 * 0.915, h2 * 0.835, 'back');
+  // Ô 3 (Dưới-Trái): Toàn thân Góc sau lưng 180° (Back View Full Body)
+  drawStudioRoomBay(ctx, 0, botY, cellW, cellH);
+  drawModelPoseGuide(ctx, cellW / 2, botY + cellH * 0.915, cellH * 0.815, 'back');
 
-  // Ô 4 (Dưới-Phải): Nền tường phẳng cho khung Cận cảnh Chi tiết & Chất liệu
-  ctx.fillStyle = '#CFC9C1';
-  ctx.fillRect(rightX, y3, rightW, h3);
-  ctx.save();
-  ctx.fillStyle = 'rgba(130, 122, 114, 0.14)';
-  ctx.beginPath();
-  ctx.ellipse(rightX + rightW / 2, y3 + 295, 108, 185, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // Ô 4 (Dưới-Phải): Toàn thân Góc chéo 3/4 (Three-Quarter Editorial Full Body)
+  drawStudioRoomBay(ctx, rightX, botY, cellW, cellH);
+  drawModelPoseGuide(ctx, rightX + cellW / 2, botY + cellH * 0.915, cellH * 0.815, 'three_quarter');
 
-  // Viền lưới trắng chuẩn tạp chí phân tách 4 khung
+  // Đường kẻ trắng chia lưới 2x2 sắc nét
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(splitX, 0, gap, 1536);
-  ctx.fillRect(rightX, h1, rightW, gap);
-  ctx.fillRect(rightX, y2 + h2, rightW, gap);
+  ctx.fillRect(cellW, 0, gap, 1536);
+  ctx.fillRect(0, cellH, 1024, gap);
 
   return c.toDataURL('image/jpeg', 0.9);
 }
@@ -2252,7 +2284,6 @@ function buildModelPromptAndBlueprint(selected, stylingPlan) {
   const isDual = stylingPlan.mode === 'DUAL_STYLE';
 
   const hasCap = selected.some(s => s.zone === 'HEAD' && /nón|mũ|cap|beanie|beret/.test((s.it.name || '').toLowerCase()));
-  const hasUpperOrDress = selected.some(s => s.zone === 'UPPER' || s.zone === 'DRESS');
   const lowerPiece = selected.find(s => s.zone === 'LOWER') || null;
   const dressPiece = selected.find(s => s.zone === 'DRESS') || null;
   const footPiece = selected.find(s => s.zone === 'FOOT') || null;
@@ -2317,7 +2348,7 @@ STAGE 2 — SIDE-BY-SIDE MODEL COMPARISON:
     return { blueprintUrl, size: '1024x1024', prompt };
   }
 
-  // Chế độ Chuẩn Lookbook 4 Góc (1+3 Editorial Bento Grid, 2:3 Portrait)
+  // Chế độ Chuẩn Lookbook 4 Góc Toàn Thân 2×2 (Trên-Trái · Trên-Phải · Dưới-Trái · Dưới-Phải, 2:3 Portrait)
   const modelSingleInst = buildModelPhysicalStackInstruction(
     'COMPLETE OUTFIT ASSEMBLY',
     selected,
@@ -2329,11 +2360,7 @@ STAGE 2 — SIDE-BY-SIDE MODEL COMPARISON:
     stylingPlan.customLayerRule
   );
 
-  const detailCropFocus = hasUpperOrDress
-    ? 'Frame tightly from chin/neck down to mid-hip (slightly angled ~15° or straight front), showcasing collar/neckline stitching, button placket, layering seams, fabric weave texture, bag strap buckle/hardware (if worn), and natural cloth creases in crystal-clear photographic macro detail.'
-    : 'Frame tightly from natural waist down to mid-thigh, showcasing the selected bottom’s exact high waistband construction, pleating, stitching, pockets, and authentic fabric drape texture in crystal-clear photographic detail.';
-
-  const prompt = `Create a high-end Japanese/Korean minimalist studio lookbook photo structured strictly as an asymmetric 1+3 multi-angle collage separated by thin crisp pure-white grid lines (#FFFFFF), using Reference Image #1 ONLY as the exact 4-panel compositional blueprint, camera framing guide, and uniform studio room (warm greige matte wall, slim white baseboard, smooth taupe concrete floor, soft diffused natural daylight):
+  const prompt = `Create a high-end Japanese/Korean minimalist studio lookbook grid structured strictly as a balanced 2×2 four-panel full-body collage (two equal rows top & bottom, two equal columns left & right) separated by crisp pure-white grid lines (#FFFFFF), using Reference Image #1 ONLY as the exact 2×2 compositional blueprint, full-body camera scale guide, and uniform studio room (warm greige matte wall, slim white baseboard, smooth taupe concrete floor, soft diffused natural daylight):
 
 SUBJECT & MODEL IDENTITY (100% IDENTICAL PERSON, FACE, HAIR, AND OUTFIT ACROSS ALL 4 PANELS):
 - ${modelIdentity}
@@ -2343,16 +2370,32 @@ STAGE 1 — 1:1 GARMENT & ACCESSORY FIDELITY:
 Extract every item (${selected.length} items total) from the reference images/boards, stripping hangers, backgrounds, or original catalog models while locking 100% of each item's photographed silhouette, collar, neckline, closure state, sleeve/leg cut, hem length, fabric weave/wash/sheerness, and color:
 ${normalizedBlock}
 
-STAGE 2 — COMPLETE PHYSICAL OUTFIT LOCKED ACROSS ALL 4 CAMERA ANGLES:
+STAGE 2 — COMPLETE PHYSICAL OUTFIT LOCKED ACROSS ALL 4 FULL-BODY VIEWS:
 - ${modelSingleInst}
 
-STAGE 3 — EXACT 4-PANEL MULTI-ANGLE COMPOSITION:
-1. LEFT PANEL (~65% width, full 100% height — FRONT VIEW): Full head-to-toe front-facing photograph of the model standing casually upright against the greige wall and concrete floor, showing full garment silhouette, relaxed natural sleeves/hem, and footwear clearly on the floor.
-2. TOP-RIGHT PANEL (~35% width, top 1/3 height — 90° SIDE PROFILE VIEW): Full head-to-toe 90-degree side profile facing left in the exact same room and outfit, clearly revealing front-to-back garment length drape, wide-leg/skirt profile volume, shoulder bag side depth (if worn), and footwear side silhouette.
-3. MIDDLE-RIGHT PANEL (~35% width, middle 1/3 height — 180° BACK VIEW): Full head-to-toe rear view in the exact same room and outfit, showing clean back collar/yoke seam, back pleats/hem, rear bag drape, trouser back drape, and her neat updo hair leaving back garment details completely visible.
-4. BOTTOM-RIGHT PANEL (~35% width, bottom 1/3 height — TEXTURE & DETAIL CLOSE-UP): ${detailCropFocus}`;
+STAGE 3 — EXACT 2×2 FOUR FULL-BODY PANELS (ALL 4 QUADRANTS MUST SHOW FULL HEAD-TO-TOE STANDING POSES WITH SHOES ON FLOOR — NO CROPPED LEGS OR CLOSE-UP HEADLESS CROPS):
+1. TOP-LEFT QUADRANT (FRONT FULL BODY): Full head-to-toe straight front-facing photograph standing centered upright on the studio concrete floor, clearly showing full upper garment, waistline, lower trouser/skirt length, and footwear.
+2. TOP-RIGHT QUADRANT (90° SIDE PROFILE FULL BODY): Full head-to-toe 90-degree left-facing side profile standing on the exact same studio floor horizon, clearly revealing garment side silhouette, front-to-back hem curve, wide/slim trouser depth, shoulder bag side drape (if worn), and footwear profile.
+3. BOTTOM-LEFT QUADRANT (180° BACK VIEW FULL BODY): Full head-to-toe rear view standing on the studio floor, clearly revealing back collar/yoke seam, back pleats/hem, rear bag/cap details, rear trouser/skirt drape, and footwear from behind.
+4. BOTTOM-RIGHT QUADRANT (3/4 EDITORIAL ANGLE FULL BODY): Full head-to-toe angled three-quarter pose (~35–40° natural studio turn looking calmly toward camera), standing from head down to shoes on the studio floor to highlight 3D volume, layered overlap, collar/hem movement, and accessory styling together.`;
 
   return { blueprintUrl, size: '1024x1536', prompt };
+}
+
+async function compactImageRef(src) {
+  if (!src || !src.startsWith('data:image/') || src.length <= 260000) return src;
+  const img = await loadCanvasSafeImage(src);
+  if (!img) return src;
+  const maxSide = 1024;
+  const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round((img.width || 1024) * ratio));
+  c.height = Math.max(1, Math.round((img.height || 1024) * ratio));
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#FAF8F5';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.88);
 }
 
 async function loadCanvasSafeImage(src) {
@@ -2442,7 +2485,7 @@ async function buildAiReferenceBoards(selected, stylingPlan, customBlueprintUrl 
     if (stylingPlan.accessories.length >= 1) {
       refs.push(await buildLabeledGridBoard(stylingPlan.accessories, 'SHARED ACCESSORIES (BOTH SUBJECTS)'));
     }
-    return refs.slice(0, 4);
+    return Promise.all(refs.slice(0, 4).map(compactImageRef));
   }
 
   const mainGarments = selected.filter(s => ['UPPER', 'DRESS', 'LOWER', 'FOOT'].includes(s.zone));
@@ -2452,7 +2495,7 @@ async function buildAiReferenceBoards(selected, stylingPlan, customBlueprintUrl 
     for (const s of selected) {
       if (s.it.photo) refs.push(s.it.photo);
     }
-    return refs;
+    return Promise.all(refs.slice(0, 4).map(compactImageRef));
   }
 
   const upperGarments = mainGarments.filter(s => s.zone === 'UPPER' || s.zone === 'DRESS');
@@ -2476,7 +2519,7 @@ async function buildAiReferenceBoards(selected, stylingPlan, customBlueprintUrl 
     refs.push(await buildLabeledGridBoard(accessories, 'ACCESSORIES & BAGS (PLACE BY [ZONE] TAG)'));
   }
 
-  return refs.slice(0, 4);
+  return Promise.all(refs.slice(0, 4).map(compactImageRef));
 }
 
 if ($('aiGenerateBtn')) {
@@ -2498,7 +2541,7 @@ if ($('aiGenerateBtn')) {
     box.classList.remove('hidden');
     stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
       isModelMode
-        ? (isDual ? 'Đang dựng khung người mẫu 2 Style & phối đồ...' : 'Đang chuẩn hóa 4 góc nhìn (Chính diện · Nghiêng · Sau · Cận)...')
+        ? (isDual ? 'Đang dựng khung người mẫu 2 Style & phối đồ...' : 'Đang dựng lưới 2×2 toàn thân (4 góc nhìn)...')
         : (isDual ? 'Đang phân tích tư duy thời trang & dựng 2 Style trên cặp Ma-nơ-canh...' : 'Đang phân tích tỉ lệ trang phục & chuẩn bị Ma-nơ-canh...')
     }`;
 
@@ -2562,7 +2605,7 @@ Assemble ALL ${selected.length} normalized items from Stage 1 onto the mannequin
       const dataUrl = await callMuseImage(prompt, refImages, elapsed => {
         stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
           isModelMode
-            ? (isDual ? `Đang ghép người mẫu 2 Style (${elapsed})...` : `Đang chụp Lookbook 4 góc cho ${selected.length} món (${elapsed})...`)
+            ? (isDual ? `Đang ghép người mẫu 2 Style (${elapsed})...` : `Đang chụp 4 góc toàn thân 2×2 cho ${selected.length} món (${elapsed})...`)
             : (isDual ? `Đang chuẩn hóa ${selected.length} món & phối 2 Style song song (${elapsed})...` : `Đang chuẩn hóa ${selected.length} món & lên phom Ma-nơ-canh (${elapsed})...`)
         }`;
       }, targetSize);
