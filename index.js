@@ -42,6 +42,9 @@ let processing = false;
 let photoGeneration = 0;
 let restoreRequested = false;
 
+const AI_SUBJECT_MODE_KEY = 'mai-anh-ai-subject-mode';
+let aiSubjectMode = localStorage.getItem(AI_SUBJECT_MODE_KEY) === 'mannequin' ? 'mannequin' : 'model';
+
 // Google Apps Script Web App URL
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyQFKwenRbCRCRNVscF2q-B8WYiWvB_PmXoeJ6nwkUjrS0O7UmMMi-_xV08t_r6WMB83w/exec';
 const APPS_SCRIPT_KEY = 'mai-anh-apps-script-url-v2';
@@ -703,9 +706,28 @@ function updateMixCount() {
     x.textContent = '0 món';
     return;
   }
-  const plan = buildFashionStylingPlan(sel);
-  x.textContent = plan.mode === 'DUAL_STYLE' ? `${sel.length} món · 2 Style` : `${sel.length} món`;
+  const plan = buildFashionStylingPlan(sel, aiSubjectMode);
+  if (plan.mode === 'DUAL_STYLE') {
+    x.textContent = `${sel.length} món · 2 Style`;
+  } else if (aiSubjectMode === 'model') {
+    x.textContent = `${sel.length} món · 4 Góc`;
+  } else {
+    x.textContent = `${sel.length} món`;
+  }
 }
+
+document.querySelectorAll('.ai-mode-pill').forEach(btn => {
+  const mode = btn.dataset.aiMode === 'mannequin' ? 'mannequin' : 'model';
+  btn.classList.toggle('active', mode === aiSubjectMode);
+  btn.onclick = () => {
+    aiSubjectMode = mode;
+    localStorage.setItem(AI_SUBJECT_MODE_KEY, aiSubjectMode);
+    document.querySelectorAll('.ai-mode-pill').forEach(b => {
+      b.classList.toggle('active', b.dataset.aiMode === aiSubjectMode);
+    });
+    updateMixCount();
+  };
+});
 
 // Bố cục Flat-lay tự nhiên như bản cũ + Vật lý tự đẩy nhau (Force-Directed Repulsion) để không bao giờ đè lên nhau và luôn nằm trọn trong Canvas
 function computeCanvasLayout(pieces) {
@@ -1436,8 +1458,8 @@ async function callMuseChat(prompt, imageUrl = null) {
   return data.text || '';
 }
 
-async function callMuseImage(prompt, images = [], onTick = null) {
-  const start = await callMuseApi({ action: 'image_start', prompt, images });
+async function callMuseImage(prompt, images = [], onTick = null, size = '1024x1024') {
+  const start = await callMuseApi({ action: 'image_start', prompt, images, size });
   const taskId = start.taskId;
   if (!taskId) throw new Error('Không khởi tạo được tiến trình tạo ảnh');
 
@@ -1756,7 +1778,7 @@ function buildMannequinPhysicalStackInstruction(label, upperItems, lowerPiece, d
   return `${label}: ${steps.join(' ')}`;
 }
 
-function buildFashionStylingPlan(selected) {
+function buildFashionStylingPlan(selected, subjectMode = 'mannequin') {
   const allUppers = selected.filter(s => s.zone === 'UPPER');
   const dresses = selected.filter(s => s.zone === 'DRESS');
   const lowers = selected.filter(s => s.zone === 'LOWER');
@@ -1770,16 +1792,16 @@ function buildFashionStylingPlan(selected) {
   const coats = allUppers.filter(s => s.profile.role === 'OUTERWEAR');
   const nonCoatUppers = allUppers.filter(s => s.profile.role !== 'OUTERWEAR');
 
-  // TRƯỜNG HỢP 1: Có đúng 2 món thân trên -> Kiểm tra xem chúng có ghép chồng vật lý thành 1 bộ được không hay phải tách 2 Ma-nơ-canh
+  // TRƯỜNG HỢP 1: Có đúng 2 món thân trên -> Kiểm tra xem chúng có ghép chồng vật lý thành 1 bộ được không hay phải tách 2 Style
   if (allUppers.length === 2) {
     const [u1, u2] = allUppers;
     const stackCheck = checkPhysicalStackability(u1, u2);
 
-    // Nếu 2 món thực chất là 1 lớp trong + 1 lớp ngoài tương thích vật lý (VD: Áo + Áo khoác mở, Áo + Áo lưới xuyên thấu, Sơ mi có cổ + Sweater) -> Ghép chuẩn 1:1 trên 1 Ma-nơ-canh!
+    // Nếu 2 món thực chất là 1 lớp trong + 1 lớp ngoài tương thích vật lý (VD: Áo + Áo khoác mở, Áo + Áo lưới xuyên thấu, Sơ mi có cổ + Sweater) -> Ghép chuẩn 1:1 trên 1 bộ!
     if (stackCheck.canStackOnOne) {
       const orderedUppers = [stackCheck.inner, stackCheck.outer];
       const singleInstruction = buildMannequinPhysicalStackInstruction(
-        'SINGLE MANNEQUIN 1:1 PHYSICAL LAYERED ASSEMBLY',
+        'SINGLE OUTFIT 1:1 PHYSICAL LAYERED ASSEMBLY',
         orderedUppers,
         primaryBottom,
         primaryDress,
@@ -1789,13 +1811,14 @@ function buildFashionStylingPlan(selected) {
       );
       return {
         mode: 'SINGLE_STYLE',
+        orderedUppers,
+        customLayerRule: stackCheck.assemblyRule,
         singleInstruction,
         accessories
       };
     }
 
     // Nếu là 1 Áo nền (Cúp ngực / Áo 2s / Áo ba lỗ) + 1 Áo sơ mi cài cúc trước (FRONT_BUTTON_PLACKET):
-    // Tạo 2 cách ghép vật lý hợp lệ trên 2 Ma-nơ-canh mà KHÔNG làm biến dạng phom áo (không buộc vạt, không xắn tay, không nhét vào quần)
     const isBase1 = u1.profile.role === 'BASE_TOP' && u2.profile.closureType === 'FRONT_BUTTON_PLACKET';
     const isBase2 = u2.profile.role === 'BASE_TOP' && u1.profile.closureType === 'FRONT_BUTTON_PLACKET';
     if (isBase1 || isBase2) {
@@ -1803,7 +1826,28 @@ function buildFashionStylingPlan(selected) {
       const shirtTop = isBase1 ? u2 : u1;
       const sharedLowerAndFoot = [primaryBottom, primaryDress, primaryFoot].filter(Boolean);
 
-      const style1Rule = `Layer z=2 (Inner Base): Fit "${baseTop.it.name}" onto the mannequin bust in its exact 1:1 shape. Layer z=3 (Exterior Open-Placket Overshirt): Wear "${shirtTop.it.name}" OVER "${baseTop.it.name}" with ONLY its front vertical button placket open so "${baseTop.it.name}" is visible in the center — preserve 100% of "${shirtTop.it.name}"'s exact sleeve length, collar, and straight UNTUCKED bottom hemline (NO waist knots, NO rolled sleeves, NO tucking).`;
+      const openPlacketRule = `Layer z=2 (Inner Base): Fit "${baseTop.it.name}" neatly onto the bust/torso in its exact 1:1 photographed shape. Layer z=3 (Exterior Open-Placket Overshirt): Wear "${shirtTop.it.name}" OVER "${baseTop.it.name}" with ONLY its front vertical button placket worn relaxed/unbuttoned so "${baseTop.it.name}" shows cleanly down the center — preserve 100% of "${shirtTop.it.name}"'s exact sleeve length, collar, and natural bottom hemline.`;
+
+      // Ở chế độ Người mẫu: diện luôn set Layering (Áo nền trong + Sơ mi mở cúc ngoài) trọn vẹn trên 4 góc nhìn!
+      if (subjectMode === 'model') {
+        return {
+          mode: 'SINGLE_STYLE',
+          orderedUppers: [baseTop, shirtTop],
+          customLayerRule: openPlacketRule,
+          singleInstruction: buildMannequinPhysicalStackInstruction(
+            'SINGLE OUTFIT 1:1 OPEN-PLACKET LAYERING',
+            [baseTop, shirtTop],
+            primaryBottom,
+            primaryDress,
+            primaryFoot,
+            accessories,
+            openPlacketRule
+          ),
+          accessories
+        };
+      }
+
+      // Ở chế độ Ma-nơ-canh: giữ song song 2 biến tấu (Mở cúc vs Cúp ngực bọc ngoài sơ mi đóng cúc)
       const style1Inst = buildMannequinPhysicalStackInstruction(
         'LEFT MANNEQUIN (STYLE 01 — Open-Placket Physical Layering)',
         [baseTop, shirtTop],
@@ -1811,14 +1855,15 @@ function buildFashionStylingPlan(selected) {
         primaryDress,
         primaryFoot,
         accessories,
-        style1Rule
+        openPlacketRule
       );
 
       let style2Inst = '';
       let style2Pieces = [];
+      let style2Stack = [];
+      let style2Rule = '';
       if (baseTop.profile.isStraplessBandeau) {
-        // Cúp ngực không dây + Sơ mi đóng cúc: Ghép Cúp ngực ôm bên ngoài sơ mi đóng cúc (Bustier-over-Shirt 1:1)
-        const style2Rule = `Layer z=2 (Inner Closed Shirt): Dress "${shirtTop.it.name}" in its exact 1:1 photographed buttoned-up shape with its untucked bottom hem hanging naturally over the waistband. Layer z=3 (Exterior Bustier Overlay): Fit the strapless bandeau "${baseTop.it.name}" cleanly around the exterior mid-bust OVER "${shirtTop.it.name}" keeping 100% of both garments' original shapes.`;
+        style2Rule = `Layer z=2 (Inner Closed Shirt): Dress "${shirtTop.it.name}" in its exact 1:1 photographed buttoned-up shape with its untucked bottom hem hanging naturally over the waistband. Layer z=3 (Exterior Bustier Overlay): Fit the strapless bandeau "${baseTop.it.name}" cleanly around the exterior mid-bust OVER "${shirtTop.it.name}" keeping 100% of both garments' original shapes.`;
         style2Inst = buildMannequinPhysicalStackInstruction(
           'RIGHT MANNEQUIN (STYLE 02 — Exterior Bandeau-Over-Closed-Shirt Physical Assembly)',
           [shirtTop, baseTop],
@@ -1829,8 +1874,8 @@ function buildFashionStylingPlan(selected) {
           style2Rule
         );
         style2Pieces = [shirtTop, baseTop, ...sharedLowerAndFoot];
+        style2Stack = [shirtTop, baseTop];
       } else {
-        // Áo 2 dây / ba lỗ + Sơ mi đóng cúc: Tách riêng Sơ mi đóng cúc nguyên bản ở Style 02
         style2Inst = buildMannequinPhysicalStackInstruction(
           `RIGHT MANNEQUIN (STYLE 02 — Exact Closed "${shirtTop.it.name}" Standalone Assembly, do NOT put "${baseTop.it.name}" on Right Mannequin)`,
           [shirtTop],
@@ -1840,18 +1885,23 @@ function buildFashionStylingPlan(selected) {
           accessories
         );
         style2Pieces = [shirtTop, ...sharedLowerAndFoot];
+        style2Stack = [shirtTop];
       }
 
       return {
         mode: 'DUAL_STYLE',
         subMode: 'PHYSICAL_LAYERING_DUET',
         style1: {
-          title: 'STYLE 01 (LEFT MANNEQUIN)',
+          title: 'STYLE 01 (LEFT)',
+          uppers: [baseTop, shirtTop],
+          customLayerRule: openPlacketRule,
           mainPieces: [baseTop, shirtTop, ...sharedLowerAndFoot],
           instruction: style1Inst
         },
         style2: {
-          title: 'STYLE 02 (RIGHT MANNEQUIN)',
+          title: 'STYLE 02 (RIGHT)',
+          uppers: style2Stack,
+          customLayerRule: style2Rule,
           mainPieces: style2Pieces,
           instruction: style2Inst
         },
@@ -1860,8 +1910,7 @@ function buildFashionStylingPlan(selected) {
     }
   }
 
-  // TRƯỜNG HỢP 2: Có 2 Áo độc lập xung đột vật lý (VD: 2 áo sơ mi, 2 áo thun/polo, áo sơ mi + áo trễ vai/peplum/babydoll/đắp chéo, hoặc 2 áo + 1 áo khoác)
-  // -> Tách thành 2 Ma-nơ-canh song song (STYLE 01 mặc Áo 1 nguyên bản, STYLE 02 mặc Áo 2 nguyên bản, giữ nguyên vạt áo phủ tự nhiên ngoài cạp quần)
+  // TRƯỜNG HỢP 2: Có 2 Áo độc lập xung đột vật lý -> Tách thành 2 Style song song (STYLE 01 | STYLE 02)
   if (nonCoatUppers.length >= 2 || allUppers.length >= 2) {
     const [top1, top2] = nonCoatUppers.length >= 2 ? nonCoatUppers : allUppers;
     const sharedCoat = coats[0] && coats[0] !== top1 && coats[0] !== top2 ? coats[0] : null;
@@ -1874,7 +1923,7 @@ function buildFashionStylingPlan(selected) {
     const check2 = sharedCoat ? checkPhysicalStackability(top2, sharedCoat) : { canStackOnOne: false };
 
     const style1Inst = buildMannequinPhysicalStackInstruction(
-      `LEFT MANNEQUIN (STYLE 01 — Physical 1:1 Assembly featuring ONLY "${top1.it.name}" on upper torso, NEVER put "${top2.it.name}" on Left Mannequin)`,
+      `LEFT SUBJECT (STYLE 01 — Physical 1:1 Assembly featuring ONLY "${top1.it.name}" on upper torso, NEVER put "${top2.it.name}" on Left)`,
       stack1,
       primaryBottom,
       primaryDress,
@@ -1884,7 +1933,7 @@ function buildFashionStylingPlan(selected) {
     );
 
     const style2Inst = buildMannequinPhysicalStackInstruction(
-      `RIGHT MANNEQUIN (STYLE 02 — Physical 1:1 Assembly featuring ONLY "${top2.it.name}" on upper torso, NEVER put "${top1.it.name}" on Right Mannequin)`,
+      `RIGHT SUBJECT (STYLE 02 — Physical 1:1 Assembly featuring ONLY "${top2.it.name}" on upper torso, NEVER put "${top1.it.name}" on Right)`,
       stack2,
       primaryBottom,
       primaryDress,
@@ -1897,12 +1946,16 @@ function buildFashionStylingPlan(selected) {
       mode: 'DUAL_STYLE',
       subMode: 'CAPSULE_AB_LOOKS',
       style1: {
-        title: 'STYLE 01 (LEFT MANNEQUIN — LOOK A)',
+        title: 'STYLE 01 (LEFT — LOOK A)',
+        uppers: stack1,
+        customLayerRule: check1.canStackOnOne ? check1.assemblyRule : '',
         mainPieces: [...stack1, ...sharedLowerAndFoot],
         instruction: style1Inst
       },
       style2: {
-        title: 'STYLE 02 (RIGHT MANNEQUIN — LOOK B)',
+        title: 'STYLE 02 (RIGHT — LOOK B)',
+        uppers: stack2,
+        customLayerRule: check2.canStackOnOne ? check2.assemblyRule : '',
         mainPieces: [...stack2, ...sharedLowerAndFoot],
         instruction: style2Inst
       },
@@ -1910,9 +1963,9 @@ function buildFashionStylingPlan(selected) {
     };
   }
 
-  // TRƯỜNG HỢP 3: Bộ đơn chuẩn (0 hoặc 1 món thân trên + Quần/Váy + Phụ kiện) -> Ghép vật lý 1:1 trên 1 Ma-nơ-canh
+  // TRƯỜNG HỢP 3: Bộ đơn chuẩn -> Ghép vật lý 1:1 trên 1 Ma-nơ-canh hoặc Người mẫu 4 góc
   const singleInstruction = buildMannequinPhysicalStackInstruction(
-    'SINGLE MANNEQUIN 1:1 PHYSICAL GARMENT ASSEMBLY',
+    'SINGLE SUBJECT 1:1 PHYSICAL GARMENT ASSEMBLY',
     allUppers,
     primaryBottom,
     primaryDress,
@@ -1922,9 +1975,366 @@ function buildFashionStylingPlan(selected) {
 
   return {
     mode: 'SINGLE_STYLE',
+    orderedUppers: allUppers,
+    customLayerRule: '',
     singleInstruction,
     accessories
   };
+}
+
+// =============================================================================
+// 11C. HỆ THỐNG NGƯỜI MẪU LOOKBOOK 4 GÓC (CHÍNH DIỆN · NGHIÊNG · SAU · CẬN CẢNH)
+// =============================================================================
+function drawStudioRoomBay(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  const horizonY = y + h * 0.875;
+
+  // Tường studio xám kem ấm (#D3CEC6 -> #C8C2BA) dịu mắt
+  const wallGrad = ctx.createLinearGradient(x, y, x, horizonY);
+  wallGrad.addColorStop(0, '#D4CFC8');
+  wallGrad.addColorStop(1, '#C7C1B8');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(x, y, w, horizonY - y);
+
+  // Phào chân tường tối giản
+  const baseH = Math.max(4, h * 0.012);
+  ctx.fillStyle = '#DDD7D0';
+  ctx.fillRect(x, horizonY - baseH, w, baseH);
+  ctx.fillStyle = 'rgba(70, 64, 58, 0.14)';
+  ctx.fillRect(x, horizonY - 1, w, 1.5);
+
+  // Sàn bê tông xám be mịn (#A6A29D -> #9A958F)
+  const floorGrad = ctx.createLinearGradient(x, horizonY, x, y + h);
+  floorGrad.addColorStop(0, '#A6A29D');
+  floorGrad.addColorStop(1, '#99948E');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(x, horizonY, w, y + h - horizonY);
+
+  ctx.restore();
+}
+
+function drawModelPoseGuide(ctx, cx, footY, bodyH, viewType) {
+  ctx.save();
+  ctx.translate(cx, footY);
+  const s = bodyH / 1000;
+  ctx.scale(s, s);
+
+  // Bóng tiếp đất nhẹ dưới chân
+  const shadow = ctx.createRadialGradient(0, 6, 4, 0, 6, 95);
+  shadow.addColorStop(0, 'rgba(55, 50, 45, 0.14)');
+  shadow.addColorStop(1, 'rgba(55, 50, 45, 0)');
+  ctx.fillStyle = shadow;
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 95, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hình khối dẫn hướng tỉ lệ petite Á Đông (~1m60) mờ rất nhẹ để khóa góc chụp & chiều cao, tuyệt đối không vẽ màu áo tránh lem màu
+  ctx.fillStyle = 'rgba(130, 122, 114, 0.14)';
+  ctx.strokeStyle = 'rgba(110, 102, 94, 0.22)';
+  ctx.lineWidth = 2;
+
+  if (viewType === 'side') {
+    // Dáng đứng nghiêng 90° quay mặt sang trái
+    ctx.beginPath();
+    ctx.ellipse(-8, -942, 34, 42, -0.05, 0, Math.PI * 2); // Đầu
+    ctx.arc(28, -946, 18, 0, Math.PI * 2); // Búi tóc sau gáy
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-24, -860);
+    ctx.quadraticCurveTo(-40, -760, -28, -630);
+    ctx.quadraticCurveTo(-36, -340, -34, 0);
+    ctx.lineTo(36, 0);
+    ctx.quadraticCurveTo(42, -350, 38, -625);
+    ctx.quadraticCurveTo(42, -770, 26, -860);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Dáng đứng Chính diện / Sau lưng (vai mảnh, eo thon, chân dài 1:2.3)
+    ctx.beginPath();
+    ctx.ellipse(0, -942, 33, 44, 0, 0, Math.PI * 2); // Đầu
+    if (viewType === 'back') {
+      ctx.arc(0, -935, 21, 0, Math.PI * 2); // Búi tóc thấp sau gáy
+    }
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(-14, -895);
+    ctx.quadraticCurveTo(-68, -868, -76, -820); // Vai trái
+    ctx.bezierCurveTo(-84, -715, -52, -650, -48, -625); // Eo trái
+    ctx.bezierCurveTo(-66, -420, -68, -210, -58, 0); // Chân trái
+    ctx.lineTo(-10, 0);
+    ctx.lineTo(0, -390);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(58, 0); // Chân phải
+    ctx.bezierCurveTo(68, -210, 66, -420, 48, -625); // Eo phải
+    ctx.bezierCurveTo(52, -650, 84, -715, 76, -820); // Vai phải
+    ctx.quadraticCurveTo(68, -868, 14, -895);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function getModelStudioBlueprintDataUrl(stylingPlan) {
+  const isDual = stylingPlan?.mode === 'DUAL_STYLE';
+  const c = document.createElement('canvas');
+
+  if (isDual) {
+    // Khi có 2 áo xung đột vật lý: 2 cột toàn thân song song STYLE 01 | STYLE 02 (1024x1024)
+    c.width = 1024;
+    c.height = 1024;
+    const ctx = c.getContext('2d');
+
+    drawStudioRoomBay(ctx, 0, 0, 509, 1024);
+    drawModelPoseGuide(ctx, 255, 924, 815, 'front');
+
+    drawStudioRoomBay(ctx, 515, 0, 509, 1024);
+    drawModelPoseGuide(ctx, 770, 924, 815, 'front');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(509, 0, 6, 1024);
+
+    ctx.fillStyle = '#383430';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STYLE 01', 255, 992);
+    ctx.fillText('STYLE 02', 770, 992);
+
+    return c.toDataURL('image/png');
+  }
+
+  // Chế độ Chuẩn Lookbook 4 góc (65% Trái Chính diện + 35% Phải chia 3 ô Nghiêng / Sau / Cận cảnh) — tỉ lệ dọc 2:3 (1024x1536)
+  c.width = 1024;
+  c.height = 1536;
+  const ctx = c.getContext('2d');
+
+  const splitX = 662;
+  const gap = 6;
+  const rightX = splitX + gap;
+  const rightW = 1024 - rightX;
+  const h1 = 508;
+  const h2 = 508;
+  const y2 = h1 + gap;
+  const y3 = y2 + h2 + gap;
+  const h3 = 1536 - y3;
+
+  // Ô 1 (Trái): Toàn thân Chính diện (Front View)
+  drawStudioRoomBay(ctx, 0, 0, splitX, 1536);
+  drawModelPoseGuide(ctx, splitX / 2, 1398, 1245, 'front');
+
+  // Ô 2 (Trên-Phải): Toàn thân Góc nghiêng 90° (Side Profile)
+  drawStudioRoomBay(ctx, rightX, 0, rightW, h1);
+  drawModelPoseGuide(ctx, rightX + rightW / 2, h1 * 0.915, h1 * 0.835, 'side');
+
+  // Ô 3 (Giữa-Phải): Toàn thân Góc sau lưng (Back View)
+  drawStudioRoomBay(ctx, rightX, y2, rightW, h2);
+  drawModelPoseGuide(ctx, rightX + rightW / 2, y2 + h2 * 0.915, h2 * 0.835, 'back');
+
+  // Ô 4 (Dưới-Phải): Nền tường phẳng cho khung Cận cảnh Chi tiết & Chất liệu
+  ctx.fillStyle = '#CFC9C1';
+  ctx.fillRect(rightX, y3, rightW, h3);
+  ctx.save();
+  ctx.fillStyle = 'rgba(130, 122, 114, 0.14)';
+  ctx.beginPath();
+  ctx.ellipse(rightX + rightW / 2, y3 + 295, 108, 185, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Viền lưới trắng chuẩn tạp chí phân tách 4 khung
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(splitX, 0, gap, 1536);
+  ctx.fillRect(rightX, h1, rightW, gap);
+  ctx.fillRect(rightX, y2 + h2, rightW, gap);
+
+  return c.toDataURL('image/png');
+}
+
+function getContextualNeutralFootwear(selected) {
+  const blob = selected
+    .map(s => `${s.it.name} ${s.it.note || ''} ${s.it.season || ''} ${s.cat}`)
+    .join(' ')
+    .toLowerCase();
+
+  if (selected.some(s => s.profile.directive === 'ATHLEISURE') || /golf|thể thao|nike|kaepa|bóng chày|tập/.test(blob)) {
+    return 'plain matte-white minimalist low-top athletic trainers (subtle neutral studio footwear, zero bold logos)';
+  }
+  if (selected.some(s => s.cat === 'Váy liền' || s.cat === 'Chân váy') || /đi làm|dự tiệc|peplum|lụa|tiểu thư|công chúa|blazer/.test(blob)) {
+    return 'minimalist cream-beige or black smooth leather loafers or sleek pointed-toe slingback flats (understated neutral studio footwear)';
+  }
+  return 'minimalist matte cream-beige low-top leather sneakers with subtle cream rubber soles (clean neutral studio footwear matching the editorial aesthetic)';
+}
+
+function buildModelPhysicalStackInstruction(label, selectedAll, upperItems, lowerPiece, dressPiece, footwearPiece, accessories, customLayerRule = '') {
+  const steps = [];
+  const lowerTarget = lowerPiece || dressPiece;
+
+  if (dressPiece) {
+    steps.push(`Dress "${dressPiece.it.name}" onto her slender ~159cm petite frame (35cm narrow shoulders, 58cm waist) preserving 100% of its exact photographed neckline, length, and drape.`);
+  } else if (lowerPiece) {
+    steps.push(`Dress "${lowerPiece.it.name}" snugly at her high 58cm waist preserving 100% of its exact photographed rise, waist pleats, leg width, and length.`);
+  } else {
+    steps.push('NEUTRAL FILLER BOTTOM (no pants/skirt was selected): Dress her lower body in simple plain tailored charcoal-black straight-leg trousers (zero distracting pockets/hardware so focus stays 100% on the selected upper garment).');
+  }
+
+  if (upperItems.length === 0 && !dressPiece) {
+    steps.push('NEUTRAL FILLER TOP (no top was selected): Pair with a simple plain fitted matte white minimalist crewneck tee cleanly tucked into the waistband so focus stays 100% on the selected lower garment.');
+  } else if (customLayerRule) {
+    steps.push(customLayerRule);
+    for (const u of upperItems) {
+      steps.push(describePhysicalHemline(u, lowerTarget));
+    }
+  } else {
+    upperItems.forEach((u, idx) => {
+      steps.push(`Layer z=${idx + 2}: Dress "${u.it.name}" onto her upper body in its exact 1:1 photographed cut, neckline/collar, closure, and sleeve length (proportional to her petite ~159cm build — oversized silhouettes drape relaxedly, tailored tops cinch cleanly). ${describePhysicalHemline(u, lowerTarget)}`);
+    });
+  }
+
+  // Kiểm tra vật lý Cổ áo giả & Đai corset & Nón/Kính & Túi đeo vai đồng nhất trên mọi góc chụp
+  const hasCollaredUpper = upperItems.some(u => u.profile.hasCollar);
+  const hasCap = accessories.some(a => a.zone === 'HEAD' && /nón|mũ|cap|beanie|beret/.test((a.it.name || '').toLowerCase()));
+  const hasBag = accessories.some(a => a.cat === 'Túi xách');
+
+  for (const acc of accessories) {
+    if (acc.profile.role === 'FAKE_COLLAR') {
+      if (!hasCollaredUpper && (upperItems.length > 0 || dressPiece)) {
+        steps.push(`Inner Collar "${acc.it.name}": Tuck neatly inside the collarless neckline so only its crisp shirt collar shows cleanly around the neck across all camera angles.`);
+      } else {
+        steps.push(`Accessory "${acc.it.name}": Omit stacking on top of an already-collared shirt.`);
+      }
+    } else if (acc.profile.role === 'CORSET_BELT') {
+      steps.push(`Exterior Waist Corset "${acc.it.name}": Fasten snugly around her 58cm waist ON THE OUTSIDE over the garment in front, side, and back views.`);
+    } else if (acc.cat === 'Túi xách') {
+      steps.push(`Shoulder Bag "${acc.it.name}": Worn naturally on her right shoulder resting beside her hip — keep the exact bag shape, strap buckle, and placement consistent in Front, Side, and Back views.`);
+    }
+  }
+
+  if (footwearPiece) {
+    steps.push(`Footwear: Wearing the exact photographed "${footwearPiece.it.name}" on both feet resting flat on the concrete studio floor.`);
+  } else {
+    steps.push(`Contextual Neutral Footwear (no shoes selected): Wearing ${getContextualNeutralFootwear(selectedAll)} on both feet resting flat on the concrete studio floor — never barefoot.`);
+  }
+
+  if (hasBag) {
+    steps.push('Natural Pose: One hand resting relaxed or tucked lightly near the trouser side/pocket while the other relaxes by her side.');
+  }
+  if (hasCap) {
+    steps.push('Cap & Hair Fit: Her hair is pulled in a sleek low ponytail/bun smoothly through the back strap opening of the cap.');
+  }
+
+  return `${label}: ${steps.join(' ')}`;
+}
+
+function buildModelPromptAndBlueprint(selected, stylingPlan) {
+  const blueprintUrl = getModelStudioBlueprintDataUrl(stylingPlan);
+  const isDual = stylingPlan.mode === 'DUAL_STYLE';
+
+  const hasCap = selected.some(s => s.zone === 'HEAD' && /nón|mũ|cap|beanie|beret/.test((s.it.name || '').toLowerCase()));
+  const hasUpperOrDress = selected.some(s => s.zone === 'UPPER' || s.zone === 'DRESS');
+  const lowerPiece = selected.find(s => s.zone === 'LOWER') || null;
+  const dressPiece = selected.find(s => s.zone === 'DRESS') || null;
+  const footPiece = selected.find(s => s.zone === 'FOOT') || null;
+
+  const modelIdentity = `The EXACT same petite East Asian woman (~159cm, ~45kg slender proportions: narrow 35cm shoulders, slim 58cm high waist, delicate oval face, calm serene neutral expression, soft muted rose-nude lip tint, clean minimal makeup).`;
+  const hairRule = hasCap
+    ? `Dark espresso-brown hair neatly tied into a sleek low ponytail/bun threaded cleanly through the back opening of the cap, with soft wispy curtain tendrils around her forehead.`
+    : `Dark espresso-brown hair gathered into a soft effortless low messy bun / claw-clip updo at the nape with fine wispy face-framing tendrils — keeping her neck, collarbones, shirt collar, shoulder seams, and upper back 100% unobstructed in Front, Side, and Back angles.`;
+
+  const zonePlacementGuide = {
+    HEAD: 'Wear naturally on her head/hair consistently across front, side, and back views',
+    NECK: 'Wear neatly around her neck/collarbone cleanly visible beneath the chin',
+    UPPER: 'Wear onto her petite upper body and shoulders keeping 100% original garment cut, sleeve drape, and hemline',
+    DRESS: 'Wear full-length onto her petite torso and hips with natural fabric gravity',
+    WAIST: 'Fasten securely around her exterior natural waist across front, side, and back views',
+    LOWER: 'Wear cleanly from high waist down to ankles/hemline preserving authentic trouser/skirt width and drape',
+    FOOT: 'Wear naturally on both feet standing on the studio concrete floor',
+    SIDE: 'Carry naturally on her right shoulder / beside her hip consistently across angles'
+  };
+
+  const normalizedBlock = selected
+    .map((s, idx) => `- Item #${idx + 1} [${s.zone} — ${s.cat}]: "${s.it.name}"${s.it.color ? `, exact color: ${s.it.color}` : ''}${s.it.note ? `, stylist note: ${s.it.note}` : ''}. Placement: ${/kính|glass/.test((s.it.name || '').toLowerCase()) ? 'Perched cleanly atop head/forehead or worn neatly matching the editorial look' : (zonePlacementGuide[s.zone] || 'Worn naturally')}.`)
+    .join('\n');
+
+  if (isDual) {
+    const style1ModelInst = buildModelPhysicalStackInstruction(
+      'LEFT PANEL (STYLE 01)',
+      selected,
+      stylingPlan.style1.uppers,
+      lowerPiece,
+      dressPiece,
+      footPiece,
+      stylingPlan.accessories,
+      stylingPlan.style1.customLayerRule
+    );
+    const style2ModelInst = buildModelPhysicalStackInstruction(
+      'RIGHT PANEL (STYLE 02)',
+      selected,
+      stylingPlan.style2.uppers,
+      lowerPiece,
+      dressPiece,
+      footPiece,
+      stylingPlan.accessories,
+      stylingPlan.style2.customLayerRule
+    );
+
+    const prompt = `Create a photorealistic Korean/Japanese minimalist editorial lookbook split vertically into 2 equal full-height panels (using Reference Image #1 ONLY as the exact 2-column room layout and scale blueprint — clean warm greige studio wall, subtle white baseboard, smooth concrete floor, separated by a crisp thin white vertical border):
+
+SUBJECT & MODEL IDENTITY (100% IDENTICAL IN BOTH PANELS):
+- ${modelIdentity}
+- ${hairRule}
+
+STAGE 1 — 1:1 GARMENT & ACCESSORY FIDELITY:
+Extract every item from the reference boards stripping away hangers/mannequins/backgrounds while locking 100% of each piece's photographed silhouette, neckline, collar, buttons, print, fabric weave, and color:
+${normalizedBlock}
+
+STAGE 2 — SIDE-BY-SIDE MODEL COMPARISON:
+- ${style1ModelInst} (See Reference Image #2: STYLE 01 OUTFIT).
+- ${style2ModelInst} (See Reference Image #3: STYLE 02 OUTFIT).
+- Soft diffused natural studio daylight across both panels; zero face distortion; keep each garment 100% faithful to its real shape.`;
+
+    return { blueprintUrl, size: '1024x1024', prompt };
+  }
+
+  // Chế độ Chuẩn Lookbook 4 Góc (1+3 Editorial Bento Grid, 2:3 Portrait)
+  const modelSingleInst = buildModelPhysicalStackInstruction(
+    'COMPLETE OUTFIT ASSEMBLY',
+    selected,
+    stylingPlan.orderedUppers,
+    lowerPiece,
+    dressPiece,
+    footPiece,
+    stylingPlan.accessories,
+    stylingPlan.customLayerRule
+  );
+
+  const detailCropFocus = hasUpperOrDress
+    ? 'Frame tightly from chin/neck down to mid-hip (slightly angled ~15° or straight front), showcasing collar/neckline stitching, button placket, layering seams, fabric weave texture, bag strap buckle/hardware (if worn), and natural cloth creases in crystal-clear photographic macro detail.'
+    : 'Frame tightly from natural waist down to mid-thigh, showcasing the selected bottom’s exact high waistband construction, pleating, stitching, pockets, and authentic fabric drape texture in crystal-clear photographic detail.';
+
+  const prompt = `Create a high-end Japanese/Korean minimalist studio lookbook photo structured strictly as an asymmetric 1+3 multi-angle collage separated by thin crisp pure-white grid lines (#FFFFFF), using Reference Image #1 ONLY as the exact 4-panel compositional blueprint, camera framing guide, and uniform studio room (warm greige matte wall, slim white baseboard, smooth taupe concrete floor, soft diffused natural daylight):
+
+SUBJECT & MODEL IDENTITY (100% IDENTICAL PERSON, FACE, HAIR, AND OUTFIT ACROSS ALL 4 PANELS):
+- ${modelIdentity}
+- ${hairRule}
+
+STAGE 1 — 1:1 GARMENT & ACCESSORY FIDELITY:
+Extract every item (${selected.length} items total) from the reference images/boards, stripping hangers, backgrounds, or original catalog models while locking 100% of each item's photographed silhouette, collar, neckline, closure state, sleeve/leg cut, hem length, fabric weave/wash/sheerness, and color:
+${normalizedBlock}
+
+STAGE 2 — COMPLETE PHYSICAL OUTFIT LOCKED ACROSS ALL 4 CAMERA ANGLES:
+- ${modelSingleInst}
+
+STAGE 3 — EXACT 4-PANEL MULTI-ANGLE COMPOSITION:
+1. LEFT PANEL (~65% width, full 100% height — FRONT VIEW): Full head-to-toe front-facing photograph of the model standing casually upright against the greige wall and concrete floor, showing full garment silhouette, relaxed natural sleeves/hem, and footwear clearly on the floor.
+2. TOP-RIGHT PANEL (~35% width, top 1/3 height — 90° SIDE PROFILE VIEW): Full head-to-toe 90-degree side profile facing left in the exact same room and outfit, clearly revealing front-to-back garment length drape, wide-leg/skirt profile volume, shoulder bag side depth (if worn), and footwear side silhouette.
+3. MIDDLE-RIGHT PANEL (~35% width, middle 1/3 height — 180° BACK VIEW): Full head-to-toe rear view in the exact same room and outfit, showing clean back collar/yoke seam, back pleats/hem, rear bag drape, trouser back drape, and her neat updo hair leaving back garment details completely visible.
+4. BOTTOM-RIGHT PANEL (~35% width, bottom 1/3 height — TEXTURE & DETAIL CLOSE-UP): ${detailCropFocus}`;
+
+  return { blueprintUrl, size: '1024x1536', prompt };
 }
 
 async function loadCanvasSafeImage(src) {
@@ -2002,17 +2412,17 @@ async function buildLabeledGridBoard(pieceList, boardTitle) {
 }
 
 // Đóng gói tối đa 4 slot ảnh cho muse-image:
-// - Chế độ 2 Style: Slot 1 = Twin Mannequins (STYLE 01 & STYLE 02), Slot 2 = Bảng đồ STYLE 01, Slot 3 = Bảng đồ STYLE 02, Slot 4 = Bảng Phụ kiện chung
-// - Chế độ 1 Style: Slot 1 = Adaptive Single Mannequin, Slot 2..4 = Đồ chính & Bảng Phụ kiện
-async function buildAiReferenceBoards(selected, stylingPlan) {
-  const mannequinBase = getAdaptiveMannequinDataUrl(selected, stylingPlan);
-  const refs = [mannequinBase];
+// - Slot 1 = Structural Blueprint (Ma-nơ-canh chuẩn số đo HOẶC Khung Studio Người mẫu 4 góc 1+3 / Dual)
+// - Slot 2..4 = Đồ chính & Bảng Phụ kiện không giới hạn
+async function buildAiReferenceBoards(selected, stylingPlan, customBlueprintUrl = '') {
+  const baseBlueprint = customBlueprintUrl || getAdaptiveMannequinDataUrl(selected, stylingPlan);
+  const refs = [baseBlueprint];
 
   if (stylingPlan?.mode === 'DUAL_STYLE') {
-    refs.push(await buildLabeledGridBoard(stylingPlan.style1.mainPieces, 'STYLE 01 (LEFT MANNEQUIN) OUTFIT'));
-    refs.push(await buildLabeledGridBoard(stylingPlan.style2.mainPieces, 'STYLE 02 (RIGHT MANNEQUIN) OUTFIT'));
+    refs.push(await buildLabeledGridBoard(stylingPlan.style1.mainPieces, 'STYLE 01 (LEFT SUBJECT) OUTFIT'));
+    refs.push(await buildLabeledGridBoard(stylingPlan.style2.mainPieces, 'STYLE 02 (RIGHT SUBJECT) OUTFIT'));
     if (stylingPlan.accessories.length >= 1) {
-      refs.push(await buildLabeledGridBoard(stylingPlan.accessories, 'SHARED ACCESSORIES (BOTH MANNEQUINS)'));
+      refs.push(await buildLabeledGridBoard(stylingPlan.accessories, 'SHARED ACCESSORIES (BOTH SUBJECTS)'));
     }
     return refs.slice(0, 4);
   }
@@ -2056,8 +2466,10 @@ if ($('aiGenerateBtn')) {
     const selected = selectedPieces();
     if (!selected.length) return toast('Hãy chọn ít nhất 1 món đồ trên bảng trước');
 
-    const stylingPlan = buildFashionStylingPlan(selected);
+    const subjectMode = aiSubjectMode;
+    const stylingPlan = buildFashionStylingPlan(selected, subjectMode);
     const isDual = stylingPlan.mode === 'DUAL_STYLE';
+    const isModelMode = subjectMode === 'model';
 
     const btn = $('aiGenerateBtn');
     const oldHtml = btn.innerHTML;
@@ -2067,31 +2479,41 @@ if ($('aiGenerateBtn')) {
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
     box.classList.remove('hidden');
     stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
-      isDual
-        ? 'Đang phân tích tư duy thời trang & dựng 2 Style trên cặp Ma-nơ-canh...'
-        : 'Đang phân tích tỉ lệ trang phục & chuẩn bị Ma-nơ-canh...'
+      isModelMode
+        ? (isDual ? 'Đang dựng khung người mẫu 2 Style & phối đồ...' : 'Đang chuẩn hóa 4 góc nhìn (Chính diện · Nghiêng · Sau · Cận)...')
+        : (isDual ? 'Đang phân tích tư duy thời trang & dựng 2 Style trên cặp Ma-nơ-canh...' : 'Đang phân tích tỉ lệ trang phục & chuẩn bị Ma-nơ-canh...')
     }`;
 
     try {
-      const refImages = await buildAiReferenceBoards(selected, stylingPlan);
+      let refImages = [];
+      let prompt = '';
+      let targetSize = '1024x1024';
 
-      const zonePlacementGuide = {
-        HEAD: 'Fit naturally onto the matte off-white faceless head dome',
-        NECK: 'Drape or fasten cleanly around the matte off-white mannequin neck/collarbone',
-        UPPER: 'Dress onto the petite 35cm shoulders and slim 58cm waist; sleeves hang slim and naturally filled straight down along the sides with clean empty cuffs (NO visible mannequin arms or wooden joints)',
-        DRESS: 'Dress full-length onto the petite torso (0.62 waist-to-shoulder ratio) draping vertically above the curved light-oak 3-legged tripod stand',
-        WAIST: 'Fasten snugly around the narrowest 58cm high waist point OVER the top/dress',
-        LOWER: 'Fit snugly at the 58cm high waist (30% upper torso : 70% lower body ratio) and drape straight down with natural vertical pleats/gravity above the curved light-oak 3-legged wooden tripod stand (NO mannequin legs)',
-        FOOT: 'Place neatly beside the curved light-oak tripod feet at the bottom',
-        SIDE: 'Hang cleanly from the shoulder strap or display neatly beside the wooden tripod base'
-      };
+      if (isModelMode) {
+        const modelSpec = buildModelPromptAndBlueprint(selected, stylingPlan);
+        targetSize = modelSpec.size;
+        prompt = modelSpec.prompt;
+        refImages = await buildAiReferenceBoards(selected, stylingPlan, modelSpec.blueprintUrl);
+      } else {
+        refImages = await buildAiReferenceBoards(selected, stylingPlan);
 
-      const normalizedBlock = selected
-        .map((s, idx) => `- Item #${idx + 1} [${s.zone} — ${s.cat}]: "${s.it.name}"${s.it.color ? `, exact color: ${s.it.color}` : ''}${s.it.note ? `, stylist note: ${s.it.note}` : ''}. Placement: ${zonePlacementGuide[s.zone] || 'On mannequin'}.`)
-        .join('\n');
+        const zonePlacementGuide = {
+          HEAD: 'Fit naturally onto the matte off-white faceless head dome',
+          NECK: 'Drape or fasten cleanly around the matte off-white mannequin neck/collarbone',
+          UPPER: 'Dress onto the petite 35cm shoulders and slim 58cm waist; sleeves hang slim and naturally filled straight down along the sides with clean empty cuffs (NO visible mannequin arms or wooden joints)',
+          DRESS: 'Dress full-length onto the petite torso (0.62 waist-to-shoulder ratio) draping vertically above the curved light-oak 3-legged tripod stand',
+          WAIST: 'Fasten snugly around the narrowest 58cm high waist point OVER the top/dress',
+          LOWER: 'Fit snugly at the 58cm high waist (30% upper torso : 70% lower body ratio) and drape straight down with natural vertical pleats/gravity above the curved light-oak 3-legged wooden tripod stand (NO mannequin legs)',
+          FOOT: 'Place neatly beside the curved light-oak tripod feet at the bottom',
+          SIDE: 'Hang cleanly from the shoulder strap or display neatly beside the wooden tripod base'
+        };
 
-      const prompt = isDual
-        ? `Use Reference Image #1 as the EXACT Twin-Mannequin Japanese/Korean boutique studio blueprint: TWO armless headless matte off-white fabric dressmaker mannequins (flat-capped off-white fabric necks with NO brown wooden neck knobs, petite 35cm shoulders, ultra-slim 58cm high waists with 0.62 waist-to-shoulder ratio, 1:2.3 short-torso-to-long-lower-body proportion, and curved light-oak 3-legged wooden tripod stands peeking cleanly at the bottom 8% of the frame, labeled STYLE 01 on the left and STYLE 02 on the right) against a clean flat #F5F5F3 off-white studio background with soft diffused front lighting and no vignette.
+        const normalizedBlock = selected
+          .map((s, idx) => `- Item #${idx + 1} [${s.zone} — ${s.cat}]: "${s.it.name}"${s.it.color ? `, exact color: ${s.it.color}` : ''}${s.it.note ? `, stylist note: ${s.it.note}` : ''}. Placement: ${zonePlacementGuide[s.zone] || 'On mannequin'}.`)
+          .join('\n');
+
+        prompt = isDual
+          ? `Use Reference Image #1 as the EXACT Twin-Mannequin Japanese/Korean boutique studio blueprint: TWO armless headless matte off-white fabric dressmaker mannequins (flat-capped off-white fabric necks with NO brown wooden neck knobs, petite 35cm shoulders, ultra-slim 58cm high waists with 0.62 waist-to-shoulder ratio, 1:2.3 short-torso-to-long-lower-body proportion, and curved light-oak 3-legged wooden tripod stands peeking cleanly at the bottom 8% of the frame, labeled STYLE 01 on the left and STYLE 02 on the right) against a clean flat #F5F5F3 off-white studio background with soft diffused front lighting and no vignette.
 
 Execute a strict two-stage 1:1 garment shape normalization and petite-proportioned physical z-layer assembly:
 
@@ -2105,7 +2527,7 @@ Assemble the extracted garments from Stage 1 onto the Twin Mannequins preserving
 - ${stylingPlan.style2.instruction} (Reference Image #3: STYLE 02 OUTFIT).
 ${stylingPlan.accessories.length ? `- Shared Accessories: Position ${stylingPlan.accessories.map(a => `"${a.it.name}" [${a.zone}]`).join(', ')} accurately in their physical zones.` : ''}
 - CRITICAL MANNEQUIN & GARMENT RULES: NO visible mannequin arms, NO wooden ball-joints, NO hands, NO mannequin legs, NO brown wooden neck cap. Sleeves hang slim and naturally filled straight down along the sides with empty cuffs; bottoms drape straight down with natural vertical folds above the curved light-oak 3-legged wooden tripod feet.`
-        : `Use Reference Image #1 as the EXACT Japanese/Korean minimalist boutique dressmaker mannequin blueprint: armless headless matte off-white fabric torso with a flat minimal off-white fabric neck cap (NO brown wooden neck knob), petite narrow 35cm shoulders, ultra-cinched 58cm high waist (0.62 waist-to-shoulder width ratio), 30% upper-torso : 70% lower-body (1:2.3) vertical proportion, and a curved light-oak 3-legged wooden tripod stand peeking cleanly at the bottom 8% of the frame, against a clean flat #F5F5F3 off-white studio background with soft diffused front lighting, generous ~68% negative space, and zero dark vignette.
+          : `Use Reference Image #1 as the EXACT Japanese/Korean minimalist boutique dressmaker mannequin blueprint: armless headless matte off-white fabric torso with a flat minimal off-white fabric neck cap (NO brown wooden neck knob), petite narrow 35cm shoulders, ultra-cinched 58cm high waist (0.62 waist-to-shoulder width ratio), 30% upper-torso : 70% lower-body (1:2.3) vertical proportion, and a curved light-oak 3-legged wooden tripod stand peeking cleanly at the bottom 8% of the frame, against a clean flat #F5F5F3 off-white studio background with soft diffused front lighting, generous ~68% negative space, and zero dark vignette.
 
 Execute a strict two-stage 1:1 garment shape normalization and petite-proportioned physical z-layer assembly:
 
@@ -2117,21 +2539,22 @@ STAGE 2 — STRICT PHYSICAL Z-LAYER ASSEMBLY ON THE PETITE BOUTIQUE MANNEQUIN:
 Assemble ALL ${selected.length} normalized items from Stage 1 onto the mannequin from Reference Image #1 preserving the slender petite Asian hourglass silhouette (0.62 waist-to-shoulder ratio, 1:2.3 torso-to-lower-body ratio, ~32% total horizontal frame width):
 - ${stylingPlan.singleInstruction}
 - CRITICAL MANNEQUIN & GARMENT RULES: Every selected item (${selected.map(s => s.it.name).join(', ')}) must retain 100% of its original photographed shape, texture, and hemline. NO visible mannequin arms, NO wooden ball-joints, NO hands, NO mannequin legs, NO brown wooden neck knob, and NO unrequested clothing on bare mannequin zones. Sleeves hang slim and naturally filled straight down beside the waist with clean empty cuffs; bottoms drape vertically with soft natural pleats above the curved light-oak 3-legged wooden tripod base.`;
+      }
 
       const dataUrl = await callMuseImage(prompt, refImages, elapsed => {
         stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
-          isDual
-            ? `Đang chuẩn hóa ${selected.length} món & phối 2 Style song song (${elapsed}s)...`
-            : `Đang chuẩn hóa ${selected.length} món & lên phom Ma-nơ-canh (${elapsed}s)...`
+          isModelMode
+            ? (isDual ? `Đang ghép người mẫu 2 Style (${elapsed}s)...` : `Đang chụp Lookbook 4 góc cho ${selected.length} món (${elapsed}s)...`)
+            : (isDual ? `Đang chuẩn hóa ${selected.length} món & phối 2 Style song song (${elapsed}s)...` : `Đang chuẩn hóa ${selected.length} món & lên phom Ma-nơ-canh (${elapsed}s)...`)
         }`;
-      });
+      }, targetSize);
       lastAiDataUrl = dataUrl;
       const imgEl = document.createElement('img');
       imgEl.src = dataUrl;
-      imgEl.alt = 'Ảnh phối đồ AI';
+      imgEl.alt = isModelMode ? 'Ảnh lookbook người mẫu 4 góc' : 'Ảnh phối đồ AI';
       stage.innerHTML = '';
       stage.appendChild(imgEl);
-      toast(isDual ? 'Đã tạo xong 2 Style phối đồ' : 'Đã tạo xong ảnh phối đồ');
+      toast(isDual ? 'Đã tạo xong 2 Style phối đồ' : (isModelMode ? 'Đã tạo xong Lookbook 4 góc' : 'Đã tạo xong ảnh phối đồ'));
     } catch (err) {
       stage.innerHTML = '<i class="fa-solid fa-circle-exclamation" style="margin-right:6px" aria-hidden="true"></i>' + esc(err?.message || String(err));
       toast('Không tạo được ảnh: ' + (err?.message || err));

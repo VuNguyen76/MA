@@ -81,25 +81,42 @@ export default async function handler(req, res) {
       const rawImages = Array.isArray(body.images) ? body.images.filter(Boolean).slice(0, 4) : [];
       const resolvedImages = await Promise.all(rawImages.map(toDataUrlIfRemote));
 
-      const payload = {
-        model: 'muse-image',
-        prompt: body.prompt || '',
-        n: 1,
-        size: '1024x1024',
-        async: true
-      };
-      if (resolvedImages.length === 1) {
-        payload.image = resolvedImages[0];
-      } else if (resolvedImages.length > 1) {
-        payload.image = resolvedImages;
-      }
+      const allowedSizes = ['1024x1024', '1024x1536', '1536x1024', '832x1248', '768x1152', '768x1024'];
+      const requestedSize = allowedSizes.includes(body.size) ? body.size : '1024x1024';
 
-      const r = await fetch(`${base}/images/generations`, {
+      const buildPayload = (sz) => {
+        const p = {
+          model: 'muse-image',
+          prompt: body.prompt || '',
+          n: 1,
+          size: sz,
+          async: true
+        };
+        if (resolvedImages.length === 1) {
+          p.image = resolvedImages[0];
+        } else if (resolvedImages.length > 1) {
+          p.image = resolvedImages;
+        }
+        return p;
+      };
+
+      let r = await fetch(`${base}/images/generations`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(payload)
+        body: JSON.stringify(buildPayload(requestedSize))
       });
-      const { data, raw } = await safeJson(r);
+      let { data, raw } = await safeJson(r);
+
+      // Nếu server chỉ hỗ trợ khung 1024x1024 và từ chối tỉ lệ khác -> tự động lùi về 1024x1024 an toàn
+      if (!r.ok && requestedSize !== '1024x1024' && (r.status === 400 || r.status === 422)) {
+        r = await fetch(`${base}/images/generations`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(buildPayload('1024x1024'))
+        });
+        ({ data, raw } = await safeJson(r));
+      }
+
       if (!r.ok || !data) {
         const msg = data?.error?.message || data?.error || (raw ? raw.slice(0, 140) : `HTTP ${r.status}`);
         return res.status(r.status >= 400 ? r.status : 502).json({ error: `Server Muse bận (${r.status}): ${msg}` });
@@ -108,7 +125,7 @@ export default async function handler(req, res) {
       if (!taskId) {
         return res.status(502).json({ error: 'Server Muse không trả về task_id' });
       }
-      return res.status(200).json({ taskId, status: data.status || 'queued' });
+      return res.status(200).json({ taskId, status: data.status || 'queued', usedSize: requestedSize });
     }
 
     // Kiểm tra tiến trình task (< 300ms mỗi lần gọi)
