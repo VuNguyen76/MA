@@ -1459,25 +1459,43 @@ async function callMuseChat(prompt, imageUrl = null) {
 }
 
 async function callMuseImage(prompt, images = [], onTick = null, size = '1024x1024') {
-  const start = await callMuseApi({ action: 'image_start', prompt, images, size });
-  const taskId = start.taskId;
-  if (!taskId) throw new Error('Không khởi tạo được tiến trình tạo ảnh');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const start = await callMuseApi({ action: 'image_start', prompt, images, size });
+    const taskId = start.taskId;
+    if (!taskId) throw new Error('Không khởi tạo được tiến trình tạo ảnh');
 
-  const t0 = Date.now();
-  for (let i = 0; i < 45; i++) {
-    await new Promise(r => setTimeout(r, 3000));
-    const elapsed = Math.round((Date.now() - t0) / 1000);
-    if (onTick) onTick(elapsed);
+    const t0 = Date.now();
+    let shouldRetryBusy = false;
 
-    const poll = await callMuseApi({ action: 'image_poll', taskId });
-    if (poll.status === 'failed') {
-      throw new Error(poll.error || 'Tạo ảnh thất bại');
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const elapsed = Math.round((Date.now() - t0) / 1000);
+      if (onTick) onTick(attempt > 0 ? `${elapsed}s · thử lại` : `${elapsed}s`);
+
+      const poll = await callMuseApi({ action: 'image_poll', taskId });
+      if (poll.status === 'failed') {
+        const errTxt = String(poll.error || '');
+        if (/busy|rate|limit|429|capacity/i.test(errTxt) && attempt === 0) {
+          shouldRetryBusy = true;
+          if (onTick) onTick('Server đang bận, tự thử lại...');
+          await new Promise(r => setTimeout(r, 5000));
+          break;
+        }
+        if (/busy/i.test(errTxt)) {
+          throw new Error('Server AI đang quá tải phiên tạo ảnh, vui lòng thử lại sau vài giây');
+        }
+        throw new Error(errTxt || 'Tạo ảnh thất bại');
+      }
+      if (poll.status === 'succeeded' && poll.dataUrl) {
+        return poll.dataUrl;
+      }
     }
-    if (poll.status === 'succeeded' && poll.dataUrl) {
-      return poll.dataUrl;
+
+    if (!shouldRetryBusy) {
+      throw new Error('Quá thời gian chờ tạo ảnh (180s), hãy thử lại');
     }
   }
-  throw new Error('Quá thời gian chờ tạo ảnh (135s), hãy thử lại');
+  throw new Error('Server AI đang bận, hãy thử lại sau vài giây');
 }
 
 // 11A. AI tự điền tên, loại, màu, dịp mặc khi thêm đồ mới
@@ -1661,7 +1679,7 @@ function getAdaptiveMannequinDataUrl(selected, stylingPlan) {
     });
   }
 
-  return c.toDataURL('image/png');
+  return c.toDataURL('image/jpeg', 0.92);
 }
 
 // Mô tả quy tắc ghép vạt áo vật lý + giữ trọn tỉ lệ eo thon 0.62 & lưng ngắn chân dài 1 : 2.3
@@ -2105,7 +2123,7 @@ function getModelStudioBlueprintDataUrl(stylingPlan) {
     ctx.fillText('STYLE 01', 255, 992);
     ctx.fillText('STYLE 02', 770, 992);
 
-    return c.toDataURL('image/png');
+    return c.toDataURL('image/jpeg', 0.9);
   }
 
   // Chế độ Chuẩn Lookbook 4 góc (65% Trái Chính diện + 35% Phải chia 3 ô Nghiêng / Sau / Cận cảnh) — tỉ lệ dọc 2:3 (1024x1536)
@@ -2151,7 +2169,7 @@ function getModelStudioBlueprintDataUrl(stylingPlan) {
   ctx.fillRect(rightX, h1, rightW, gap);
   ctx.fillRect(rightX, y2 + h2, rightW, gap);
 
-  return c.toDataURL('image/png');
+  return c.toDataURL('image/jpeg', 0.9);
 }
 
 function getContextualNeutralFootwear(selected) {
@@ -2408,7 +2426,7 @@ async function buildLabeledGridBoard(pieceList, boardTitle) {
     ctx.fillText(label, x + 14, y + cellH - 16);
   });
 
-  return c.toDataURL('image/png');
+  return c.toDataURL('image/jpeg', 0.92);
 }
 
 // Đóng gói tối đa 4 slot ảnh cho muse-image:
@@ -2544,8 +2562,8 @@ Assemble ALL ${selected.length} normalized items from Stage 1 onto the mannequin
       const dataUrl = await callMuseImage(prompt, refImages, elapsed => {
         stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
           isModelMode
-            ? (isDual ? `Đang ghép người mẫu 2 Style (${elapsed}s)...` : `Đang chụp Lookbook 4 góc cho ${selected.length} món (${elapsed}s)...`)
-            : (isDual ? `Đang chuẩn hóa ${selected.length} món & phối 2 Style song song (${elapsed}s)...` : `Đang chuẩn hóa ${selected.length} món & lên phom Ma-nơ-canh (${elapsed}s)...`)
+            ? (isDual ? `Đang ghép người mẫu 2 Style (${elapsed})...` : `Đang chụp Lookbook 4 góc cho ${selected.length} món (${elapsed})...`)
+            : (isDual ? `Đang chuẩn hóa ${selected.length} món & phối 2 Style song song (${elapsed})...` : `Đang chuẩn hóa ${selected.length} món & lên phom Ma-nơ-canh (${elapsed})...`)
         }`;
       }, targetSize);
       lastAiDataUrl = dataUrl;
