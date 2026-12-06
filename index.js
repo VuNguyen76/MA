@@ -312,6 +312,11 @@ async function syncDatabaseToDrive(showToast = false, deletedFileIds = []) {
 function render() {
   if ($('count')) $('count').textContent = items.length + ' món đồ';
   $('savedCount').textContent = looks.length ? `(${looks.length})` : '';
+  const savedBadge = $('mobileSavedBadge');
+  if (savedBadge) {
+    savedBadge.textContent = String(looks.length);
+    savedBadge.classList.toggle('hidden', !looks.length);
+  }
   renderFilters();
   renderCloset();
   renderBoard();
@@ -360,6 +365,9 @@ function renderCloset() {
       <div class="item-media">
         <img src="${i.photo}" alt="${esc(i.name)}" loading="lazy" decoding="async">
         ${isSelected ? '<span class="item-picked-badge" title="Đang trong outfit"><i class="fa-solid fa-check" aria-hidden="true"></i></span>' : ''}
+        <button type="button" class="card-more-btn" title="Thao tác" aria-label="Thao tác" data-more="${esc(i.id)}">
+          <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+        </button>
         <div class="item-hover-actions">
           <button type="button" class="item-fab" title="Xem toàn màn hình" aria-label="Xem toàn màn hình" data-zoom="${esc(i.id)}"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>
           <button type="button" class="item-fab" title="Sửa" aria-label="Sửa" data-edit="${esc(i.id)}"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
@@ -376,8 +384,15 @@ function renderCloset() {
   closetEl.querySelectorAll('.item').forEach(el => {
     el.ondragstart = e => e.dataTransfer.setData('text/plain', el.dataset.id);
     el.onclick = e => {
-      if (e.target.closest('[data-zoom]') || e.target.closest('[data-edit]') || e.target.closest('[data-delete]')) return;
+      if (e.target.closest('[data-zoom]') || e.target.closest('[data-edit]') || e.target.closest('[data-delete]') || e.target.closest('[data-more]')) return;
       toggleItemSelection(el.dataset.id);
+    };
+  });
+
+  closetEl.querySelectorAll('[data-more]').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();
+      openCardActionSheet(el.dataset.more);
     };
   });
 
@@ -553,7 +568,7 @@ function renderLooks() {
         : Object.values(l.board || {}).filter(Boolean);
       syncLegacyBoard();
       $('lookName').value = l.name;
-      switchTab('studio');
+      switchTab('lookbook');
       renderBoard();
       renderCloset();
       toast('Đã mở outfit để phối lại');
@@ -570,12 +585,84 @@ function renderLooks() {
   });
 }
 
-function switchTab(tab) {
-  document.querySelectorAll('.tab-pill, .tab').forEach(x => {
-    x.classList.toggle('active', x.dataset.tab === tab);
+let activeMobileView = 'closet';
+let sheetItemId = null;
+
+function renderMobileMixDock() {
+  const dock = $('mobileMixDock');
+  const thumbsEl = $('mobileMixThumbs');
+  const dockCount = $('mobileDockCount');
+  const navBadge = $('mobileTabMixBadge');
+  const sel = selectedPieces();
+  const count = sel.length;
+
+  if (navBadge) {
+    navBadge.textContent = String(count);
+    navBadge.classList.toggle('hidden', count === 0);
+  }
+  if (dockCount) dockCount.textContent = String(count);
+
+  if (!dock || !thumbsEl) return;
+  const shouldShow = count > 0 && activeMobileView === 'closet';
+  dock.classList.toggle('hidden', !shouldShow);
+
+  if (!shouldShow) {
+    thumbsEl.innerHTML = '';
+    return;
+  }
+
+  thumbsEl.innerHTML = sel.map(({ it }) => `
+    <button type="button" class="mobile-dock-thumb" data-dock-remove="${esc(it.id)}" title="Bỏ ${esc(it.name)}" aria-label="Bỏ ${esc(it.name)}">
+      <img src="${it.photo}" alt="${esc(it.name)}">
+    </button>
+  `).join('');
+
+  thumbsEl.querySelectorAll('[data-dock-remove]').forEach(btn => {
+    btn.onclick = () => toggleItemSelection(btn.dataset.dockRemove);
   });
-  $('studio').classList.toggle('hidden', tab !== 'studio');
-  $('saved').classList.toggle('hidden', tab !== 'saved');
+}
+
+function openCardActionSheet(id) {
+  const it = items.find(x => x.id === id);
+  const sheet = $('cardActionSheet');
+  if (!it || !sheet) return;
+  sheetItemId = id;
+  if ($('sheetItemImg')) {
+    $('sheetItemImg').src = it.photo;
+    $('sheetItemImg').alt = it.name;
+  }
+  if ($('sheetItemName')) $('sheetItemName').textContent = it.name;
+  if ($('sheetItemSub')) $('sheetItemSub').textContent = `${it.cat}${it.color ? ' · ' + it.color : ''}`;
+  sheet.classList.remove('hidden');
+}
+
+function closeCardActionSheet() {
+  sheetItemId = null;
+  $('cardActionSheet')?.classList.add('hidden');
+}
+
+function switchTab(tab) {
+  const isSaved = tab === 'saved';
+  const mobileView = isSaved ? 'saved' : (tab === 'lookbook' ? 'lookbook' : 'closet');
+  activeMobileView = mobileView;
+
+  document.querySelectorAll('.tab-pill, .tab').forEach(x => {
+    x.classList.toggle('active', x.dataset.tab === (isSaved ? 'saved' : 'studio'));
+  });
+  document.querySelectorAll('.mobile-nav-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mobileTab === mobileView);
+  });
+
+  const shellEl = document.querySelector('.shell');
+  if (shellEl) shellEl.dataset.mobileView = mobileView;
+
+  $('studio').classList.toggle('hidden', isSaved);
+  $('saved').classList.toggle('hidden', !isSaved);
+  renderMobileMixDock();
+
+  if (window.innerWidth <= 890) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 }
 
 async function deleteItem(id) {
@@ -700,20 +787,22 @@ function selectedPieces() {
 
 function updateMixCount() {
   const x = $('mixCount');
-  if (!x) return;
   const sel = selectedPieces();
-  if (!sel.length) {
-    x.textContent = '0 món';
-    return;
+  if (x) {
+    if (!sel.length) {
+      x.textContent = '0 món';
+    } else {
+      const plan = buildFashionStylingPlan(sel, aiSubjectMode);
+      if (plan.mode === 'DUAL_STYLE') {
+        x.textContent = `${sel.length} món · 2 Style`;
+      } else if (aiSubjectMode === 'model') {
+        x.textContent = `${sel.length} món · 4 Góc`;
+      } else {
+        x.textContent = `${sel.length} món`;
+      }
+    }
   }
-  const plan = buildFashionStylingPlan(sel, aiSubjectMode);
-  if (plan.mode === 'DUAL_STYLE') {
-    x.textContent = `${sel.length} món · 2 Style`;
-  } else if (aiSubjectMode === 'model') {
-    x.textContent = `${sel.length} món · 4 Góc`;
-  } else {
-    x.textContent = `${sel.length} món`;
-  }
+  renderMobileMixDock();
 }
 
 document.querySelectorAll('.ai-mode-pill').forEach(btn => {
@@ -1403,12 +1492,56 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     closeModal();
     closeLightbox();
+    closeCardActionSheet();
   }
 });
 
 document.querySelectorAll('.tab-pill, .tab').forEach(b => {
   b.onclick = () => switchTab(b.dataset.tab);
 });
+
+document.querySelectorAll('.mobile-nav-btn').forEach(b => {
+  b.onclick = () => switchTab(b.dataset.mobileTab);
+});
+
+if ($('mobileDockViewBtn')) {
+  $('mobileDockViewBtn').onclick = () => switchTab('lookbook');
+}
+
+if ($('mobileDockAiBtn')) {
+  $('mobileDockAiBtn').onclick = () => {
+    switchTab('lookbook');
+    $('aiGenerateBtn')?.click();
+  };
+}
+
+if ($('cardActionSheet')) {
+  $('cardActionSheet').onclick = e => {
+    if (e.target === $('cardActionSheet')) closeCardActionSheet();
+  };
+}
+if ($('sheetCancelBtn')) $('sheetCancelBtn').onclick = closeCardActionSheet;
+if ($('sheetZoomBtn')) {
+  $('sheetZoomBtn').onclick = () => {
+    const it = items.find(x => x.id === sheetItemId);
+    closeCardActionSheet();
+    if (it) openLightbox(it.photo, it.name);
+  };
+}
+if ($('sheetEditBtn')) {
+  $('sheetEditBtn').onclick = () => {
+    const id = sheetItemId;
+    closeCardActionSheet();
+    if (id) openModal(id);
+  };
+}
+if ($('sheetDeleteBtn')) {
+  $('sheetDeleteBtn').onclick = () => {
+    const id = sheetItemId;
+    closeCardActionSheet();
+    if (id) deleteItem(id);
+  };
+}
 
 if ($('syncCloudBtn')) {
   $('syncCloudBtn').onclick = async () => {
@@ -2537,8 +2670,11 @@ if ($('aiGenerateBtn')) {
     const box = $('aiResultBox');
     const stage = $('aiResultStage');
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
+    btn.innerHTML = '<span>Đang tạo ảnh AI...</span><span class="btn-bubble"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></span>';
     box.classList.remove('hidden');
+    if (window.innerWidth <= 890) {
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
     stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
       isModelMode
         ? (isDual ? 'Đang dựng khung người mẫu 2 Style & phối đồ...' : 'Đang dựng lưới 2×2 toàn thân (4 góc nhìn)...')
@@ -2613,8 +2749,13 @@ Assemble ALL ${selected.length} normalized items from Stage 1 onto the mannequin
       const imgEl = document.createElement('img');
       imgEl.src = dataUrl;
       imgEl.alt = isModelMode ? 'Ảnh lookbook người mẫu 4 góc' : 'Ảnh phối đồ AI';
+      imgEl.style.cursor = 'zoom-in';
+      imgEl.onclick = () => openLightbox(dataUrl, $('lookName')?.value.trim() || 'Ảnh phối đồ AI');
       stage.innerHTML = '';
       stage.appendChild(imgEl);
+      if (window.innerWidth <= 890) {
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
       toast(isDual ? 'Đã tạo xong 2 Style phối đồ' : (isModelMode ? 'Đã tạo xong Lookbook 4 góc' : 'Đã tạo xong ảnh phối đồ'));
     } catch (err) {
       stage.innerHTML = '<i class="fa-solid fa-circle-exclamation" style="margin-right:6px" aria-hidden="true"></i>' + esc(err?.message || String(err));

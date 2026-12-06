@@ -41,6 +41,10 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   background-color: var(--bg-main);
@@ -53,7 +57,7 @@ body {
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .ambient-glow {
@@ -94,6 +98,7 @@ body {
   border: 1px solid var(--hairline);
   border-radius: 28px;
   padding: 6px;
+  min-width: 0;
 }
 
 .bezel-core {
@@ -101,10 +106,12 @@ body {
   border-radius: 22px;
   box-shadow: var(--shadow-card), var(--inner-glow);
   border: 1px solid rgba(255, 255, 255, 0.85);
+  min-width: 0;
 }
 
 .section-inner {
   padding: 24px;
+  min-width: 0;
 }
 
 /* 4. APP HEADER (CLEAN & EDITORIAL)
@@ -386,6 +393,7 @@ button:active {
   position: relative;
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 
 .search-ico {
@@ -403,7 +411,8 @@ button:active {
   padding: 8px 14px 8px 32px;
   font-size: 13px;
   color: var(--text-main);
-  min-width: 180px;
+  width: 100%;
+  min-width: 160px;
   transition: all 0.25s var(--ease);
 }
 
@@ -1224,84 +1233,24 @@ button:active {
   background: #eef7ed !important;
 }
 
-/* 15. RESPONSIVE MOBILE UX
+/* 15. MOBILE COMPONENTS (HIDDEN ON DESKTOP)
    ========================================================================== */
-@media (max-width: 890px) {
-  .workspace-grid {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .shell {
-    padding: 18px 14px 50px;
-  }
-  .section-inner {
-    padding: 18px 14px;
-  }
-  .board {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .closet {
-    max-height: 500px;
-  }
+.sheet-handle,
+.card-more-btn,
+.mobile-bottom-nav,
+.mobile-mix-dock,
+.action-sheet-back {
+  display: none;
 }
 
-@media (max-width: 480px) {
-  /* Prevent iOS zoom on input focus */
-  input, select, textarea {
-    font-size: 16px !important;
-  }
-
-  .brand-name {
-    font-size: 26px;
-  }
-
-  .header-tools {
-    width: 100%;
-    justify-content: flex-end;
-  }
-
-  .studio-nav-track {
-    width: 100%;
-  }
-
-  .tab-pill {
-    flex: 1;
-    justify-content: center;
-    padding: 8px 10px;
-    font-size: 12px;
-  }
-
-  .board {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .closet {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .formgrid {
-    grid-template-columns: 1fr;
-  }
-
-  .dialog-core {
-    padding: 18px 14px;
-  }
-
-  .mixcanvas {
-    min-height: 270px;
-  }
-
-  .drive-actions-row {
-    flex-direction: column;
-  }
-
-  .drive-actions-row button {
-    width: 100%;
-    justify-content: center;
-  }
+.artboard-ai-cta-row {
+  margin-top: 14px;
+  display: flex;
 }
 
+.artboard-ai-cta-row .btn-ai {
+  width: 100%;
+}
 
 /* ==========================================================================
    GEMINI AI STUDIO (PUTER.JS)
@@ -1693,17 +1642,6 @@ button:active {
   }
 }
 
-@media (max-width: 900px) {
-  .app-header {
-    grid-template-columns: 1fr auto;
-    row-gap: 14px;
-  }
-  .app-header .studio-nav {
-    grid-column: 1 / -1;
-    order: 3;
-  }
-}
-
 .look-ai-wrap {
   width: 100%;
   border-radius: 14px;
@@ -1852,5 +1790,659 @@ button:active {
 @media (hover: none) {
   .mixpiece-remove {
     opacity: 0.85;
+  }
+}
+
+/* ==========================================================================
+   MOBILE APP-LIKE REDESIGN (<= 890px) — DESKTOP (>= 891px) UNTOUCHED
+   ========================================================================== */
+@media (max-width: 890px) {
+  /* Prevent iOS auto-zoom on form focus while keeping visual rhythm clean */
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+
+  .shell {
+    padding: 12px 12px calc(118px + var(--safe-bottom));
+  }
+
+  /* Compact Single-Row Top Bar */
+  .app-header {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+  }
+
+  .app-header .studio-nav {
+    display: none;
+  }
+
+  .brand {
+    min-width: 0;
+  }
+
+  .brand-eyebrow {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+  }
+
+  .brand-name {
+    font-size: 22px;
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+
+  .app-header .header-tools {
+    width: auto;
+    flex-shrink: 0;
+    gap: 8px;
+  }
+
+  #syncCloudBtn {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  #syncCloudBtn .sync-label {
+    display: none;
+  }
+
+  #uploadBtn {
+    min-height: 40px;
+    padding: 7px 10px 7px 14px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  /* 3-Tab Mobile View Switching */
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .shell[data-mobile-view="closet"] .lookbook-section,
+  .shell[data-mobile-view="lookbook"] .closet-section {
+    display: none;
+  }
+
+  .bezel-shell {
+    border-radius: 22px;
+    padding: 4px;
+  }
+
+  .bezel-core {
+    border-radius: 18px;
+  }
+
+  .section-inner {
+    padding: 14px 12px;
+  }
+
+  /* Closet Toolbar: zero horizontal blowout on 360px-430px phones */
+  .closet-section .section-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .section-heading {
+    font-size: 20px;
+  }
+
+  .closet-section .toolbar-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(108px, auto) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .filter-select {
+    height: 40px;
+    padding: 0 10px 0 12px;
+    font-size: 14px !important;
+    min-width: 0;
+    max-width: 146px;
+  }
+
+  .search-box {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search-field {
+    height: 40px;
+    min-width: 0;
+    width: 100%;
+    padding: 8px 12px 8px 34px;
+    font-size: 15px !important;
+  }
+
+  /* Horizontal 1-Row Category Pill Strip */
+  .filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 2px 0 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chip {
+    flex: 0 0 auto;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    min-height: 34px;
+    white-space: nowrap;
+  }
+
+  /* Clean 2-Column Closet Grid (natural page scroll, no nested scroll trap) */
+  .closet {
+    max-height: none;
+    overflow-y: visible;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 0;
+  }
+
+  .item {
+    border-radius: 16px;
+  }
+
+  .item:hover {
+    transform: none;
+  }
+
+  .item img {
+    height: 148px;
+    padding: 8px;
+  }
+
+  .info {
+    padding: 8px 10px 10px;
+  }
+
+  .name {
+    font-size: 13px;
+  }
+
+  .sub {
+    font-size: 11px;
+  }
+
+  /* Replace 3 cluttered hover fabs with 1 clean "..." button on touch mobile */
+  .item-hover-actions {
+    display: none;
+  }
+
+  .card-more-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--hairline-mid);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: var(--sage-deep);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    box-shadow: 0 2px 8px rgba(26, 51, 35, 0.1);
+    z-index: 3;
+  }
+
+  /* Lookbook Tab */
+  .lookbook-section .section-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .lookbook-section .toolbar-actions {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .ai-mode-pill {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .artboard-card {
+    padding: 12px;
+    border-radius: 18px;
+    margin-bottom: 14px;
+  }
+
+  .mixcanvas {
+    min-height: 0;
+    width: 100%;
+    max-width: 356px;
+    margin: 0 auto;
+    aspect-ratio: 1 / 1;
+  }
+
+  .mixcanvas.empty::after {
+    font-size: 15px;
+    content: 'Chạm “Tủ đồ” bên dưới để chọn món phối';
+  }
+
+  .artboard-ai-cta-row {
+    margin-top: 12px;
+  }
+
+  .btn-ai {
+    min-height: 46px;
+    font-size: 14px;
+    padding: 6px 8px 6px 18px;
+  }
+
+  .ai-result-stage {
+    min-height: 200px;
+  }
+
+  .ai-result-stage img {
+    max-height: 62dvh;
+  }
+
+  .ai-result-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .ai-result-actions button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .save-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .save-row .luxury-input {
+    min-height: 44px;
+  }
+
+  .save-row .btn-accent {
+    min-height: 44px;
+    padding: 8px 12px 8px 16px;
+    white-space: nowrap;
+  }
+
+  /* Saved Looks Tab */
+  .savedgrid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .lookcard {
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .look-ai-thumb {
+    max-height: 360px;
+    object-fit: contain;
+    background: #F5F5F3;
+  }
+
+  .lookcard .group-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+
+  .lookcard .group-row button {
+    min-height: 42px;
+    font-size: 13px;
+  }
+
+  /* Floating Lookbook Mini-Dock above Bottom Nav */
+  .mobile-mix-dock {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(74px + var(--safe-bottom));
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--hairline-mid);
+    box-shadow: 0 14px 36px -8px rgba(26, 51, 35, 0.24);
+  }
+
+  .mobile-dock-thumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    min-width: 0;
+    flex: 1;
+    scrollbar-width: none;
+  }
+
+  .mobile-dock-thumbs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-dock-thumb {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--bg-tint);
+    border: 1px solid var(--hairline);
+    padding: 2px;
+    position: relative;
+  }
+
+  .mobile-dock-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .mobile-dock-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .mobile-dock-view {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--sage-light);
+    color: var(--sage-deep);
+    border: 1px solid rgba(26, 51, 35, 0.14);
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .mobile-dock-ai {
+    height: 38px;
+    padding: 0 13px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, var(--sage-deep) 0%, var(--sage-rich) 100%);
+    color: #FAF8F5;
+    border: 1px solid rgba(197, 155, 99, 0.5);
+    font-size: 12.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  /* Fixed Bottom Tab Bar */
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 6px 12px calc(8px + var(--safe-bottom));
+    background: rgba(250, 248, 245, 0.94);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-top: 1px solid var(--hairline-mid);
+    box-shadow: 0 -8px 24px rgba(26, 51, 35, 0.06);
+  }
+
+  .mobile-nav-btn {
+    position: relative;
+    min-height: 48px;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 5px 4px;
+  }
+
+  .mobile-nav-btn i {
+    font-size: 15px;
+  }
+
+  .mobile-nav-btn.active {
+    background: var(--sage-deep);
+    color: #FAF8F5;
+    box-shadow: 0 6px 14px -4px rgba(26, 51, 35, 0.35);
+  }
+
+  .mobile-tab-badge {
+    position: absolute;
+    top: 4px;
+    right: calc(50% - 24px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--gold);
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+
+  .mobile-nav-btn.active .mobile-tab-badge {
+    background: #FFFFFF;
+    color: var(--sage-deep);
+  }
+
+  /* Bottom Sheet Modal (Add/Edit Item) */
+  .dialogback {
+    padding: 0;
+    align-items: end;
+    justify-items: stretch;
+  }
+
+  .dialog-shell {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 26px 26px 0 0;
+    padding: 4px 4px 0;
+    animation: sheetUp 0.28s var(--ease);
+  }
+
+  .dialog-core {
+    border-radius: 22px 22px 0 0;
+    max-height: calc(92dvh - 4px);
+    padding: 10px 16px calc(16px + var(--safe-bottom));
+  }
+
+  .sheet-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(26, 51, 35, 0.18);
+    margin: 2px auto 10px;
+  }
+
+  .dialog-header {
+    margin-bottom: 14px;
+  }
+
+  .formgrid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .dialog-footer {
+    position: sticky;
+    bottom: calc(-16px - var(--safe-bottom));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    margin: 14px -16px calc(-16px - var(--safe-bottom));
+    padding: 12px 16px calc(14px + var(--safe-bottom));
+    border-top: 1px solid var(--hairline);
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 10px;
+  }
+
+  .dialog-footer button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  /* Card Action Bottom Sheet */
+  .action-sheet-back {
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    background: rgba(20, 36, 25, 0.5);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .action-sheet {
+    width: 100%;
+    background: #FFFFFF;
+    border-radius: 24px 24px 0 0;
+    padding: 10px 16px calc(16px + var(--safe-bottom));
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.22);
+    animation: sheetUp 0.25s var(--ease);
+  }
+
+  .action-sheet-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 4px 14px;
+    border-bottom: 1px solid var(--hairline);
+    margin-bottom: 10px;
+  }
+
+  .action-sheet-item img {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    object-fit: contain;
+    background: var(--bg-tint);
+    border: 1px solid var(--hairline);
+    padding: 4px;
+    flex-shrink: 0;
+  }
+
+  .action-sheet-meta {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .action-sheet-meta strong {
+    font-size: 14px;
+    color: var(--sage-deep);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .action-sheet-meta span {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .action-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .action-sheet-btn {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 14px;
+    border-radius: 14px;
+    background: var(--bg-main);
+    border: 1px solid var(--hairline);
+    color: var(--sage-deep);
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+  }
+
+  .action-sheet-danger {
+    color: #A9382E;
+    background: #FDF4F3;
+    border-color: rgba(169, 56, 46, 0.16);
+  }
+
+  .action-sheet-cancel {
+    width: 100%;
+    min-height: 46px;
+    margin-top: 10px;
+    border-radius: 14px;
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .toast {
+    bottom: calc(82px + var(--safe-bottom));
+    max-width: calc(100vw - 24px);
+    text-align: center;
+  }
+
+  .app-footer {
+    margin-top: 28px;
+  }
+
+  @keyframes sheetUp {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 }
