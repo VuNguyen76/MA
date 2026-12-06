@@ -2597,6 +2597,7 @@ Generate a clean minimalist boutique studio photo (#F5F5F3 background, generous 
 - Dress the mannequin with these exact 1:1 garments/accessories from the right side: ${itemLines}.${layerHint}
 - Leave unselected mannequin zones bare (do not invent clothes). Sleeves hang slim vertically with empty cuffs; no mannequin arms or legs.`;
         }
+      }
 
       const dataUrl = await callMuseImage(prompt, refImages, elapsed => {
         stage.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="margin-right:8px" aria-hidden="true"></i>${
