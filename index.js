@@ -2550,7 +2550,7 @@ if ($('aiGenerateBtn')) {
     const box = $('aiResultBox');
     const stage = $('aiResultStage');
     btn.disabled = true;
-    btn.innerHTML = '<span>Đang tạo ảnh AI...</span><span class="btn-bubble"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></span>';
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
     box.classList.remove('hidden');
     if (window.innerWidth <= 890) {
       box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

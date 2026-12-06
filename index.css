@@ -1243,15 +1243,6 @@ button:active {
   display: none;
 }
 
-.artboard-ai-cta-row {
-  margin-top: 14px;
-  display: flex;
-}
-
-.artboard-ai-cta-row .btn-ai {
-  width: 100%;
-}
-
 /* ==========================================================================
    GEMINI AI STUDIO (PUTER.JS)
    ========================================================================== */
@@ -2013,13 +2004,18 @@ button:active {
     margin-bottom: 12px;
   }
 
+  .lookbook-section .section-heading {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+
   .lookbook-section .toolbar-actions {
     flex-shrink: 0;
     gap: 6px;
   }
 
   .ai-mode-pill {
-    padding: 6px 10px;
+    padding: 5px 9px;
     font-size: 12px;
   }
 
@@ -2040,10 +2036,6 @@ button:active {
   .mixcanvas.empty::after {
     font-size: 15px;
     content: 'Chạm “Tủ đồ” bên dưới để chọn món phối';
-  }
-
-  .artboard-ai-cta-row {
-    margin-top: 12px;
   }
 
   .btn-ai {
